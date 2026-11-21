@@ -1,0 +1,1624 @@
+'use strict';
+/* ====== Utilità ====== */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nf = n => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100)).replace('.', ',');
+const nfc = n => Number(n || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const eur = n => '€ ' + nfc(n);
+const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : 0; };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const lc = s => String(s || '').trim().toLowerCase();
+const pad = (n, l = 2) => String(n).padStart(l, '0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const todayStr = () => iso(new Date());
+const fmtDate = s => { try { return new Date(s + 'T00:00:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }); } catch { return s; } };
+const fmtD = s => s ? s.split('-').reverse().join('/') : '';
+const wTxt = n => n === 1 ? '1 operatore' : `${n} operatori`;
+const hTxt = h => h === 1 ? '1 ora' : `${nf(h)} ore`;
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { } };
+const SERVICES = ['Pulizia appartamento', 'Pulizia villa', 'Pulizia ufficio / azienda', 'Pulizia post-ristrutturazione', 'Pulizia profonda', 'Pulizia negozio / ristorante', 'Pulizia scale condominiali', 'Altro'];
+const AR2IT = { 'نظافة شقة': SERVICES[0], 'نظافة فيلا': SERVICES[1], 'نظافة مكتب / شركة': SERVICES[2], 'نظافة بعد التشطيب': SERVICES[3], 'نظافة عميقة': SERVICES[4], 'نظافة محل / مطعم': SERVICES[5], 'أخرى': SERVICES[7] };
+
+function presetRange(k) {
+  const t = new Date(), y = t.getFullYear(), m = t.getMonth();
+  if (k === 'today') return [iso(t), iso(t)];
+  if (k === 'week') { const d = new Date(t); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return [iso(d), iso(t)]; }
+  if (k === 'month') return [iso(new Date(y, m, 1)), iso(new Date(y, m + 1, 0))];
+  if (k === 'lastmonth') return [iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))];
+  return ['', ''];
+}
+const PRESETS = [['today', 'Oggi'], ['week', 'Settimana'], ['month', 'Mese'], ['lastmonth', 'Mese scorso'], ['all', 'Tutto']];
+
+const I = {
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+  edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  cam: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+  imgs: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>',
+  dl: '<path d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16"/>',
+  ul: '<path d="M12 15V3m0 0L8 7m4-4l4 4M4 21h16"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  img: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>',
+  jobs: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3h6v3H9zM9 11h6M9 15h6"/>',
+  building: '<path d="M3 21h18M5 21V5l7-2 7 2v16M9 9h2M13 9h2M9 13h2M13 13h2M9 17h2M13 17h2"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c2 .7 3.2 2.5 3.5 5.2"/>',
+  more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
+  chev: '<path d="M9 5l7 7-7 7"/>',
+  euro: '<path d="M18 7a7 7 0 1 0 0 10M4 10h10M4 14h10"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  home: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>'
+};
+const ic = k => `<svg class="i" viewBox="0 0 24 24">${I[k]}</svg>`;
+
+/* ====== Impostazioni azienda ====== */
+const CFG_KEY = 'cl_cfg';
+const DEF_TAG = 'Servizi di pulizia';
+const DEF_CFG = { name: 'Tervano Service', tagline: 'Servizi di Pulizia e Sanificazione', phone: '327 111 0645', logo: '', cloud: '', preset: '' };
+const getCfg = () => {
+  let c; try { c = Object.assign({}, DEF_CFG, JSON.parse(lsGet(CFG_KEY, '{}'))); } catch { c = { ...DEF_CFG }; }
+  if (c.tagline === 'خدمات النظافة') c.tagline = DEF_TAG;
+  return c;
+};
+const setCfg = c => lsSet(CFG_KEY, JSON.stringify(c));
+const bizName = c => c.name || 'Impresa di pulizie';
+
+/* ====== Database (IndexedDB v3) ====== */
+const STORES = ['jobs', 'companies', 'workers', 'entries', 'payments', 'sites'];
+function showBoot(m) { const a = document.getElementById('app'); if (a) a.innerHTML = `<div style="padding:40px 24px;text-align:center;color:#0F4C5C;font-family:sans-serif"><b style="font-size:20px">Tervano Service</b><p style="line-height:1.6">${m}</p><button onclick="location.reload()" style="padding:12px 24px;border-radius:12px;border:0;background:#0F4C5C;color:#fff;font-size:16px">Riprova</button></div>`; }
+const dbp = new Promise((res, rej) => {
+  const rq = indexedDB.open('cleanlog', 3);
+  rq.onupgradeneeded = () => { const db = rq.result; STORES.forEach(s => { if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id', autoIncrement: true }); }); };
+  rq.onsuccess = () => { const db = rq.result; db.onversionchange = () => { db.close(); location.reload(); }; res(db); };
+  rq.onblocked = () => showBoot('Chiudi le altre schede o finestre di questa app (o chiudi Chrome del tutto) e riapri: serve per aggiornare i dati.');
+  rq.onerror = () => rej(rq.error);
+});
+async function tx(st, mode, fn) {
+  const db = await dbp;
+  return new Promise((res, rej) => {
+    const t = db.transaction(st, mode);
+    const r = fn(t.objectStore(st));
+    t.oncomplete = () => res(r && r.result);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error);
+  });
+}
+const raw = st => tx(st, 'readonly', s => s.getAll());
+const getRec = (st, id) => tx(st, 'readonly', s => s.get(id));
+const putRec = (st, o) => tx(st, 'readwrite', s => s.put(o));
+const delRec = (st, id) => tx(st, 'readwrite', s => s.delete(id));
+
+/* i vecchi lavori (before/after) vengono convertiti in coppie */
+function normJob(j) {
+  if (!j.pairs) {
+    const B = j.before || [], A = j.after || [], n = Math.max(B.length, A.length);
+    j.pairs = Array.from({ length: n }, (_, i) => ({ b: B[i] || null, a: A[i] || null }));
+  }
+  j.service = AR2IT[j.service] || j.service;
+  j.crew = j.crew || []; j.rate = j.rate || 0; j.basis = j.basis || 'worker'; j.videos = j.videos || []; j.uploads = j.uploads || {}; j.showHours = j.showHours !== false;
+  j.status = j.status || 'done'; j.expenses = j.expenses || []; j.received = j.received || 0; j.due = j.due || ''; j.siteUid = j.siteUid || ''; j.time = j.time || '';
+  return j;
+}
+const photoCount = j => j.pairs.reduce((a, p) => a + (p.b ? 1 : 0) + (p.a ? 1 : 0), 0);
+
+/* ====== Stato ====== */
+const S = {
+  view: 'home', tab: 'home', stack: [], jobs: [], companies: [], workers: [], entries: [], payments: [], sites: [], ag: null, sd: null, rp: { m: '', c: 'all' }, site: null,
+  f: { q: '', n: '', st: 'all', from: '', to: '', company: 'all' }, wp: 'all', wid: null,
+  job: null, draft: null, cd: null, wd: null, ed: null, pd: null, cfgDraft: null,
+  urls: [], pu: [], pdf: null, mUrls: [], bk: null
+};
+async function load() {
+  const [jobs, companies, workers, entries, payments, sites] = await Promise.all(STORES.map(raw));
+  for (const [st, arr] of [['jobs', jobs], ['companies', companies], ['workers', workers], ['entries', entries], ['payments', payments], ['sites', sites]])
+    for (const r of arr) if (!r.uid) { r.uid = uid(); await putRec(st, r); }
+  jobs.map(normJob);
+  { const by = {}; for (const j of jobs) (by[lc(j.client)] = by[lc(j.client)] || []).push(j);
+    for (const k in by) { const g = by[k]; let mx = Math.max(0, ...g.map(j => j.no || 0));
+      for (const j of g.filter(j => !j.no).sort((a, b) => (a.created || 0) - (b.created || 0) || (a.date || '').localeCompare(b.date || '') || a.id - b.id)) { j.no = ++mx; await putRec('jobs', j); } } }
+  S.jobs = jobs.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id);
+  S.companies = companies; S.workers = workers; S.entries = entries; S.payments = payments; S.sites = sites.sort((a, b) => a.name.localeCompare(b.name));
+  const have = new Set(S.companies.map(c => lc(c.name)));
+  for (const j of S.jobs) if (j.client && !have.has(lc(j.client))) {
+    const c = { uid: uid(), name: j.client, rate: j.rate || 0, basis: j.basis || 'worker', note: '' };
+    c.id = await putRec('companies', c); S.companies.push(c); have.add(lc(j.client));
+  }
+  S.companies.sort((a, b) => a.name.localeCompare(b.name));
+  S.workers.sort((a, b) => a.name.localeCompare(b.name));
+}
+const compOf = n => S.companies.find(c => lc(c.name) === lc(n));
+const workerOf = id => S.workers.find(w => w.id === id);
+
+/* ====== Calcoli ====== */
+const sumHours = js => js.reduce((a, j) => a + j.workers * j.hours, 0);
+const billHours = j => j.basis === 'flat' ? 1 : j.basis === 'job' ? j.hours : j.workers * j.hours;
+const revenue = j => j.rate > 0 ? billHours(j) * j.rate : 0;
+const crewCost = j => (j.crew || []).reduce((a, c) => a + c.hours * c.rate, 0);
+const STATUS = { new: 'Nuovo', agreed: 'Concordato', progress: 'In corso', done: 'Finito', sent: 'Rapporto inviato', paid: 'Pagato' };
+const isPlanned = j => j.status === 'new' || j.status === 'agreed';
+const expTotal = j => (j.expenses || []).reduce((a, e) => a + (e.amount || 0), 0);
+const profit = j => revenue(j) - crewCost(j) - expTotal(j);
+const outstanding = j => isPlanned(j) || j.status === 'paid' ? 0 : Math.max(0, revenue(j) - (j.received || 0));
+const isOverdue = j => outstanding(j) > 0 && j.due && j.due < todayStr();
+const real = js => js.filter(j => !isPlanned(j));
+const collected = j => isPlanned(j) ? 0 : j.status === 'paid' ? revenue(j) : Math.min(j.received || 0, revenue(j));
+const DAYS = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'], DAYS_L = ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato'];
+const siteOf = u => u && S.sites.find(x => x.uid === u);
+const addDays = (str, n) => { const d = new Date(str + 'T00:00:00'); d.setDate(d.getDate() + n); return iso(d); };
+const weekStart = str => { const d = new Date(str + 'T00:00:00'); return addDays(str, -((d.getDay() + 6) % 7)); };
+const stTag = j => j.status === 'done' && !(outstanding(j) > 0) ? '' : `<span class="tag st-${j.status}${isOverdue(j) ? ' late' : ''}">${isOverdue(j) ? 'Scaduto' : STATUS[j.status]}</span>`;
+function wStats(wid, from, to) {
+  const ok = d => (!from || d >= from) && (!to || d <= to);
+  const es = S.entries.filter(e => e.wid === wid && ok(e.date)), ps = S.payments.filter(p => p.wid === wid && ok(p.date));
+  return { es, ps, hours: es.reduce((a, e) => a + e.hours, 0), earned: es.reduce((a, e) => a + e.hours * e.rate, 0), paid: ps.reduce((a, p) => a + p.amount, 0) };
+}
+const wBalance = wid => { const s = wStats(wid, '', ''); return s.earned - s.paid; };
+
+/* ====== Immagini ====== */
+const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+async function resizeBlob(blob, max, q, type = 'image/jpeg') {
+  const u = URL.createObjectURL(blob);
+  try {
+    const img = await loadImg(u);
+    const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+    const x = c.getContext('2d');
+    if (type === 'image/jpeg') { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); }
+    x.drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise(r => c.toBlob(r, type, q));
+  } finally { URL.revokeObjectURL(u); }
+}
+const blobToDataURL = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+async function makeThumb(blob) { return blobToDataURL(await resizeBlob(blob, 220, 0.65)); }
+const track = b => { const u = URL.createObjectURL(b); S.urls.push(u); return u; };
+const puUrl = b => { const u = URL.createObjectURL(b); S.pu.push(u); return u; };
+
+/* ====== Navigazione ====== */
+const MAIN = ['home', 'companies', 'workers', 'more'];
+function go(view, extra = {}, mode = 'push') {
+  if (mode === 'push') { S.stack.push(S.view); history.pushState({ v: view }, ''); }
+  else if (mode === 'replace') history.replaceState({ v: view }, '');
+  else if (mode === 'root') S.stack = [];
+  Object.assign(S, extra, { view });
+  if (MAIN.includes(view)) S.tab = view;
+  render(); window.scrollTo(0, 0);
+}
+const goBack = () => { if (S.stack.length) history.back(); else go('home', {}, 'root'); };
+window.addEventListener('popstate', async () => {
+  if ($('#modal').innerHTML) { closeModal(); return; }
+  if ($('.lb')) { $('.lb').remove(); history.pushState({ v: S.view }, ''); return; }
+  await load();
+  go(S.stack.pop() || 'home', {}, 'none');
+});
+function toast(m) { document.querySelectorAll('.toast').forEach(t => t.remove()); const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 3000); }
+
+const VIEWS = {};
+function render() {
+  S.urls.forEach(u => URL.revokeObjectURL(u)); S.urls = [];
+  S.pu.forEach(u => URL.revokeObjectURL(u)); S.pu = [];
+  $('#app').innerHTML = VIEWS[S.view]();
+}
+const navHtml = () => `<nav class="nav">
+  <button class="${S.tab === 'home' ? 'on' : ''}" data-act="tab" data-v="home">${ic('jobs')}<span>Lavori</span></button>
+  <button class="${S.tab === 'companies' ? 'on' : ''}" data-act="tab" data-v="companies">${ic('building')}<span>Aziende</span></button>
+  <button class="plus" data-act="new" aria-label="Nuovo lavoro">${ic('plus')}</button>
+  <button class="${S.tab === 'workers' ? 'on' : ''}" data-act="tab" data-v="workers">${ic('users')}<span>Operatori</span></button>
+  <button class="${S.tab === 'more' ? 'on' : ''}" data-act="tab" data-v="more">${ic('more')}<span>Altro</span></button></nav>`;
+const topbar = (title, o = {}) => `<div class="top">${o.noback ? '' : `<button class="icon-btn" data-act="back" aria-label="Indietro">${ic('back')}</button>`}<h1>${esc(title)}</h1>${o.action || ''}</div>`;
+
+/* ====== HOME: lavori + filtri ====== */
+function filtered() {
+  const f = S.f, q = lc(f.q);
+  return S.jobs.filter(j => {
+    if (f.company !== 'all' && j.client !== f.company) return false;
+    if (f.from && j.date < f.from) return false;
+    if (f.to && j.date > f.to) return false;
+    if (f.st === 'planned' && !isPlanned(j)) return false;
+    if (f.st === 'due' && !(outstanding(j) > 0)) return false;
+    if (f.st === 'paid' && j.status !== 'paid') return false;
+    if (f.n && String(j.no || '') !== String(parseInt(f.n, 10) || f.n.trim())) return false;
+    if (q && !(lc(j.location).includes(q) || lc(j.client).includes(q) || lc(j.service).includes(q))) return false;
+    return true;
+  });
+}
+const isFiltered = () => !!(S.f.q || S.f.n || S.f.st !== 'all' || S.f.from || S.f.to || S.f.company !== 'all');
+const presetOn = k => { const [a, b] = presetRange(k); return S.f.from === a && S.f.to === b; };
+const presetsHtml = () => PRESETS.map(([k, l]) => `<button class="chip ${presetOn(k) ? 'on' : ''}" data-act="preset" data-k="${k}">${l}</button>`).join('');
+function companyChips() {
+  const cnt = {}; S.jobs.forEach(j => cnt[j.client] = (cnt[j.client] || 0) + 1);
+  const names = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]);
+  return `<button class="chip ${S.f.company === 'all' ? 'on' : ''}" data-act="cfilter" data-v="all">Tutte le aziende</button>` +
+    names.map(n => `<button class="chip ${S.f.company === n ? 'on' : ''}" data-act="cfilter" data-v="${esc(n)}">${esc(n)}<em>${cnt[n]}</em></button>`).join('');
+}
+function homeResults() {
+  const list = filtered(), rl = real(list), rev = rl.reduce((a, j) => a + revenue(j), 0), anyRate = S.jobs.some(j => j.rate > 0);
+  const sum = `<div class="sum">
+    <div><b>${rl.length}</b><span>Lavori</span></div>
+    <div><b>${nf(sumHours(rl))}</b><span>Ore di lavoro</span></div>
+    ${anyRate ? `<div><b>${eur(rev)}</b><span>Incasso</span></div>` : ''}</div>`;
+  let body;
+  if (!S.jobs.length) body = `<div class="empty"><b>Nessun lavoro registrato</b>Tocca il pulsante + per registrare il primo</div>`;
+  else if (!list.length) body = `<div class="empty"><b>Nessun lavoro trovato</b>Prova a cambiare i filtri<br><br><button class="chip on" data-act="resetf">Azzera filtri</button></div>`;
+  else body = list.map(j => { const r = revenue(j); return `
+    <div class="job ${isPlanned(j) ? 'plan' : ''}" data-act="open" data-id="${j.id}">
+      <div class="thumb" style="${j.thumb ? `background-image:url(${j.thumb})` : ''}">${j.thumb ? '' : ic('img')}</div>
+      <div style="flex:1;min-width:0">
+        <h3>${esc(j.client)}</h3>
+        <p>${esc(fmtDate(j.date))}${j.location ? ' • ' + esc(j.location) : ''}</p>
+        <div class="tags"><span class="tag gold">N. ${j.no || ''}</span>${stTag(j)}<span class="tag">${esc(j.service)}</span><span class="tag">${wTxt(j.workers)}</span><span class="tag">${hTxt(j.hours)}</span><span class="tag">${photoCount(j)} foto</span>${r > 0 ? `<span class="tag gold">${eur(r)}</span>` : ''}</div>
+      </div>
+    </div>`; }).join('');
+  return (S.jobs.length ? sum : '') + `<div style="margin-top:10px">${body}</div>`;
+}
+const weekCount = () => { const a = weekStart(todayStr()), b = addDays(a, 6), n = S.jobs.filter(j => j.date >= a && j.date <= b).length; return n ? n + (n === 1 ? ' lavoro in settimana' : ' lavori in settimana') : 'Nessun impegno'; };
+const redrawHome = () => { const r = $('#hres'); if (r) r.innerHTML = homeResults(); const p = $('#presets'); if (p) p.innerHTML = presetsHtml(); const c = $('#cchips'); if (c) c.innerHTML = companyChips(); };
+const lastBackup = () => +lsGet('cl_lastbackup', 0) || 0;
+const backupDue = () => (S.jobs.length || S.workers.length) && Date.now() - lastBackup() > 7 * 864e5;
+
+VIEWS.home = () => {
+  const cfg = getCfg(), ym = todayStr().slice(0, 7);
+  const month = real(S.jobs).filter(j => (j.date || '').startsWith(ym));
+  const anyRate = S.jobs.some(j => j.rate > 0);
+  return `
+  <div class="hero"><div class="hero-row">
+    <div class="brand">${esc(bizName(cfg))}<small>${esc(cfg.tagline)}</small></div>
+    <button class="icon-btn" data-act="settings" aria-label="Impostazioni">${ic('gear')}</button>
+  </div></div>
+  <div class="stats">
+    <div class="stat"><b>${month.length}</b><span>Lavori questo mese</span></div>
+    <div class="stat"><b>${nf(sumHours(month))}</b><span>Ore di lavoro del mese</span></div>
+    <div class="stat"><b>${anyRate ? eur(month.reduce((a, j) => a + revenue(j), 0)) : S.companies.length}</b><span>${anyRate ? 'Incasso del mese' : 'Aziende'}</span></div>
+  </div>
+  <div class="quick"><button data-act="goagenda">${ic('cal')}<b>Agenda</b><small>${weekCount()}</small></button><button data-act="goincassi">${ic('euro')}<b>Da incassare</b><small>${eur(S.jobs.reduce((a, j) => a + outstanding(j), 0))}</small></button></div>
+  ${backupDue() ? `<div class="warn">${ic('shield')}<div><b>Fai un backup</b><span>${lastBackup() ? 'Ultimo backup: ' + fmtD(iso(new Date(lastBackup()))) : 'Non hai ancora mai fatto un backup'}</span></div><button class="btn gold sm" data-act="backup">Backup</button></div>` : ''}
+  <div class="fcard">
+    <div class="srow"><div class="search">${ic('search')}<input id="fq" data-fq type="search" placeholder="Cerca per luogo o azienda..." value="${esc(S.f.q)}"></div>
+    <button class="fbtn ${S.fOpen || S.f.n || S.f.st !== 'all' || S.f.from || S.f.to || S.f.company !== 'all' ? 'on' : ''}" data-act="ftoggle" aria-label="Filtri">Filtri ${S.fOpen ? '▴' : '▾'}</button></div>
+    <div class="chips tight" id="presets">${presetsHtml()}</div>
+    ${S.fOpen || S.f.n || S.f.st !== 'all' || S.f.from || S.f.to || S.f.company !== 'all' ? `<div class="fadv"><label class="f">N. fattura (facoltativo)</label><input class="in" type="search" inputmode="numeric" data-fn placeholder="Es: 3" value="${esc(S.f.n)}"><div class="two"><div><label class="f">Dal</label><input class="in" type="date" data-fd="from" value="${esc(S.f.from)}"></div>
+    <div><label class="f">Al</label><input class="in" type="date" data-fd="to" value="${esc(S.f.to)}"></div></div>
+    <div class="chips tight">${[['all', 'Tutti'], ['planned', 'Pianificati'], ['due', 'Da incassare'], ['paid', 'Pagati']].map(([k, l]) => `<button class="chip ${S.f.st === k ? 'on' : ''}" data-act="fst" data-v="${k}">${l}</button>`).join('')}</div>
+    <div class="chips tight" id="cchips">${companyChips()}</div></div>` : ''}
+  </div>
+  <div id="hres">${homeResults()}</div>
+  ${navHtml()}`;
+};
+
+/* ====== AZIENDE ====== */
+VIEWS.companies = () => {
+  const cards = S.companies.map(c => {
+    const js = real(S.jobs.filter(j => j.client === c.name)), rev = js.reduce((a, j) => a + revenue(j), 0);
+    return `<div class="card click" data-act="company" data-id="${c.id}">
+      <div class="rowb"><b class="nm">${esc(c.name)}</b><span class="pill ${c.rate > 0 ? 'gold' : ''}">${c.rate > 0 ? eur(c.rate) + '/ora' : 'Tariffa non impostata'}</span></div>
+      <div class="meta">${js.length} ${js.length === 1 ? 'lavoro' : 'lavori'} • ${nf(sumHours(js))} ore di lavoro${rev > 0 ? ' • incasso ' + eur(rev) : ''}</div></div>`;
+  }).join('');
+  return topbar('Aziende', { noback: true, action: `<button class="icon-btn" data-act="newcompany" aria-label="Nuova azienda">${ic('plus')}</button>` }) +
+    `<div class="wrap"><div class="hint">Per ogni azienda puoi impostare la tua <b>tariffa oraria</b>: serve solo a te per calcolare gli incassi e <b>non appare mai nel PDF</b>.</div>
+    ${cards || '<div class="empty"><b>Nessuna azienda</b>Le aziende si creano da sole quando registri un lavoro, oppure con il pulsante +</div>'}</div>` + navHtml();
+};
+const BASIS = { worker: 'Per operatore (operatori × ore)', job: 'A ore (solo le ore del lavoro)', flat: 'A corpo (prezzo fisso per lavoro)' };
+VIEWS.company = () => {
+  const c = S.cd, js = c.id ? S.jobs.filter(j => j.client === c.oldName) : [];
+  return topbar(c.id ? 'Azienda' : 'Nuova azienda') + `<div class="wrap">
+    <div class="card"><h2>Dati azienda</h2>
+      <label class="f">Nome azienda</label><input class="in" data-o="cd" data-k="name" value="${esc(c.name)}" placeholder="Nome dell’azienda">
+      <label class="f">Tariffa oraria (€/ora) o prezzo fisso a corpo (€) — privata, non appare nel PDF</label>
+      <input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-o="cd" data-k="rate" data-t="n" value="${c.rate || ''}" placeholder="Es: 14,50">
+      <label class="f">Come si calcola l’incasso</label>
+      <select class="in" data-o="cd" data-k="basis">${Object.entries(BASIS).map(([k, l]) => `<option value="${k}" ${c.basis === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <label class="f">Note (facoltativo)</label><textarea class="in" data-o="cd" data-k="note" placeholder="Referente, telefono, indirizzo...">${esc(c.note)}</textarea>
+    </div>
+    ${c.id ? `<div class="card"><div class="kv"><div><small>Lavori</small><b>${js.length}</b></div><div><small>Ore di lavoro</small><b>${nf(sumHours(js))}</b></div>
+      <div class="full dark"><small>Incasso totale</small><b>${eur(js.reduce((a, j) => a + revenue(j), 0))}</b></div></div></div>
+    ${(() => { const all = real(js), fat = all.reduce((a, j) => a + revenue(j), 0), inc = all.reduce((a, j) => a + collected(j), 0), os = js.filter(j => outstanding(j) > 0).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
+      return fat > 0 ? `<div class="card priv"><h2>Fatture e incassi <small>privato</small></h2><div class="minis q"><div><small>Fatturato</small><b>${eur(fat)}</b></div><div><small>Incassato</small><b>${eur(inc)}</b></div><div class="${os.length ? 'bad' : 'good'}" style="grid-column:1/-1"><small>Da incassare</small><b>${eur(fat - inc)}</b></div></div>${os.map(outRow).join('')}</div>` : ''; })()}
+    <button class="btn sec" data-act="compjobs">${ic('jobs')} Vedi i lavori di questa azienda</button>
+    <div class="row"><button class="btn dg" data-act="delcomp">${ic('trash')} Elimina azienda</button></div>` : ''}
+  </div><div class="bbar"><button class="btn" data-act="savecomp">Salva</button></div>`;
+};
+
+/* ====== OPERATORI ====== */
+VIEWS.workers = () => {
+  const [mf, mt] = presetRange('month');
+  let due = 0, mh = 0;
+  const cards = S.workers.map(w => {
+    const all = wStats(w.id, '', ''), bal = all.earned - all.paid; if (bal > 0) due += bal; mh += wStats(w.id, mf, mt).hours;
+    return `<div class="card click" data-act="worker" data-id="${w.id}">
+      <div class="rowb"><b class="nm">${esc(w.name)}</b><span class="pill ${bal > 0.005 ? 'gold' : bal < -0.005 ? 'blue' : 'ok'}">${bal > 0.005 ? 'Da pagare ' + eur(bal) : bal < -0.005 ? 'Anticipo ' + eur(-bal) : 'Saldato'}</span></div>
+      <div class="meta">${nf(all.hours)} ore totali${w.rate > 0 ? ' • ' + eur(w.rate) + '/ora' : ''}${w.phone ? ' • ' + esc(w.phone) : ''}</div></div>`;
+  }).join('');
+  return topbar('Operatori', { noback: true, action: `<button class="icon-btn" data-act="newworker" aria-label="Nuovo operatore">${ic('plus')}</button>` }) +
+    `<div class="wrap">
+    ${S.workers.length ? `<div class="stats2"><div class="stat"><b>${eur(due)}</b><span>Totale da pagare</span></div><div class="stat"><b>${nf(mh)}</b><span>Ore operatori (mese)</span></div></div>` : ''}
+    ${cards || '<div class="empty"><b>Nessun operatore</b>Aggiungi chi lavora con te con il pulsante +</div>'}</div>` + navHtml();
+};
+VIEWS.worker = () => {
+  const w = workerOf(S.wid); if (!w) return topbar('Operatore') + '<div class="wrap"><div class="empty">Operatore non trovato</div></div>';
+  const [from, to] = presetRange(S.wp), st = wStats(w.id, from, to), bal = wBalance(w.id);
+  const es = st.es.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id), ps = st.ps.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  const per = [['all', 'Tutto'], ['month', 'Questo mese'], ['lastmonth', 'Mese scorso']];
+  return topbar(w.name, { action: `<button class="icon-btn" data-act="editworker" aria-label="Modifica">${ic('edit')}</button>` }) + `<div class="wrap">
+    <div class="balance ${bal > 0.005 ? 'due' : ''}"><small>${bal < -0.005 ? 'Anticipo già dato' : 'Saldo da pagare'}</small><b>${eur(Math.abs(bal))}</b><span>${bal > 0.005 ? 'Maturato meno pagamenti, su tutto il periodo' : bal < -0.005 ? 'Hai pagato più di quanto maturato' : 'Tutto saldato'}</span></div>
+    <div class="chips tight">${per.map(([k, l]) => `<button class="chip ${S.wp === k ? 'on' : ''}" data-act="wperiod" data-k="${k}">${l}</button>`).join('')}</div>
+    <div class="stats2 three"><div class="stat"><b>${nf(st.hours)}</b><span>Ore</span></div><div class="stat"><b>${eur(st.earned)}</b><span>Maturato</span></div><div class="stat"><b>${eur(st.paid)}</b><span>Pagato</span></div></div>
+    <button class="btn sec" data-act="wsummary">${ic('send')} Invia riepilogo PDF (WhatsApp)</button>
+    <h3 class="sec">Ore lavorate</h3>
+    ${es.length ? es.map(e => `<div class="li" data-act="editentry" data-id="${e.id}"><div><b>${esc(fmtD(e.date))}${e.client ? ' • ' + esc(e.client) : ''}</b><small>${esc(e.place || '—')}${e.jobId ? ' • da lavoro' : ''}</small></div><div class="amt"><b>${eur(e.hours * e.rate)}</b><small>${nf(e.hours)} h × ${eur(e.rate)}</small></div></div>`).join('') : '<div class="none">Nessuna ora registrata in questo periodo</div>'}
+    <h3 class="sec">Pagamenti</h3>
+    ${ps.length ? ps.map(p => `<div class="li" data-act="editpay" data-id="${p.id}"><div><b>${esc(fmtD(p.date))}</b><small>${esc(p.note || 'Pagamento')}${p.file ? ' 📎' : ''}</small></div><div class="amt"><b class="paid">− ${eur(p.amount)}</b></div></div>`).join('') : '<div class="none">Nessun pagamento in questo periodo</div>'}
+  </div><div class="bbar duo"><button class="btn" data-act="newentry">${ic('plus')} Ore</button><button class="btn gold" data-act="newpay">${ic('euro')} Pagamento</button></div>`;
+};
+VIEWS.wform = () => {
+  const w = S.wd;
+  return topbar(w.id ? 'Modifica operatore' : 'Nuovo operatore') + `<div class="wrap"><div class="card"><h2>Dati operatore</h2>
+    <label class="f">Nome e cognome</label><input class="in" data-o="wd" data-k="name" value="${esc(w.name)}" placeholder="Nome dell’operatore">
+    <label class="f">Paga oraria predefinita (€/ora)</label><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-o="wd" data-k="rate" data-t="n" value="${w.rate || ''}" placeholder="Es: 9">
+    <label class="f">Telefono (facoltativo)</label><input class="in" inputmode="tel" data-o="wd" data-k="phone" value="${esc(w.phone)}" placeholder="+39 ...">
+    <label class="f">Note (facoltativo)</label><textarea class="in" data-o="wd" data-k="note">${esc(w.note)}</textarea></div>
+    ${w.id ? `<div class="row"><button class="btn dg" data-act="delworker">${ic('trash')} Elimina operatore</button></div>` : ''}</div>
+    <div class="bbar"><button class="btn" data-act="saveworker">Salva</button></div>`;
+};
+const entryTotal = () => `Totale: <b>${eur(S.ed.hours * S.ed.rate)}</b>`;
+VIEWS.eform = () => {
+  const e = S.ed, w = workerOf(e.wid);
+  return topbar(e.id ? 'Modifica ore' : 'Registra ore') + `<div class="wrap"><div class="card"><h2>${esc(w ? w.name : '')}</h2>
+    <div class="two"><div><label class="f">Data</label><input class="in" type="date" data-o="ed" data-k="date" value="${esc(e.date)}"></div>
+    <div><label class="f">Ore lavorate</label><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-o="ed" data-k="hours" data-t="n" data-sum="ed" value="${e.hours || ''}"></div></div>
+    <label class="f">Paga oraria (€/ora)</label><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-o="ed" data-k="rate" data-t="n" data-sum="ed" value="${e.rate || ''}">
+    <label class="f">Azienda</label><input class="in" list="cl2" data-o="ed" data-k="client" value="${esc(e.client)}" placeholder="Per quale azienda"><datalist id="cl2">${S.companies.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>
+    <label class="f">Luogo</label><input class="in" data-o="ed" data-k="place" value="${esc(e.place)}" placeholder="Dove ha lavorato">
+    <label class="f">Note (facoltativo)</label><input class="in" data-o="ed" data-k="note" value="${esc(e.note)}">
+    <div class="total" id="e-total">${entryTotal()}</div></div>
+    ${e.id ? `<div class="row"><button class="btn dg" data-act="delentry">${ic('trash')} Elimina</button></div>` : ''}</div>
+    <div class="bbar"><button class="btn" data-act="saveentry">Salva</button></div>`;
+};
+VIEWS.pform = () => {
+  const p = S.pd, w = workerOf(p.wid), bal = wBalance(p.wid) + (p.id ? p.amount0 || 0 : 0);
+  return topbar(p.id ? 'Modifica pagamento' : 'Nuovo pagamento') + `<div class="wrap"><div class="card"><h2>${esc(w ? w.name : '')}</h2>
+    <div class="hint">Saldo da pagare${p.id ? ' (prima di questo pagamento)' : ''}: <b>${eur(bal)}</b></div>
+    <div class="two"><div><label class="f">Data</label><input class="in" type="date" data-o="pd" data-k="date" value="${esc(p.date)}"></div>
+    <div><label class="f">Importo (€)</label><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-o="pd" data-k="amount" data-t="n" id="p-amount" value="${p.amount || ''}"></div></div>
+    ${bal > 0 ? `<button type="button" class="chip on" data-act="payall" data-v="${bal.toFixed(2)}">Salda tutto (${eur(bal)})</button>` : ''}
+    <label class="f">Nota (facoltativo)</label><input class="in" data-o="pd" data-k="note" value="${esc(p.note)}" placeholder="Es: acconto, saldo di novembre">
+    <label class="f">Ricevuta del bonifico (PDF o foto) — facoltativo</label>
+    ${p.file ? `<div class="vid"><div style="flex:1;min-width:0"><b class="nm" style="font-size:14px">📎 ${esc(p.fname || 'Ricevuta')}</b><div class="meta" style="margin:0">${mb(p.file.size || 0)} • allegata ✓</div></div><button type="button" class="chip on" data-act="openreceipt">Apri</button><button class="xbtn" data-act="rmreceipt" aria-label="Rimuovi">✕</button></div>` : `<label class="btn sec" style="margin:0">${ic('plus')} Carica ricevuta<input type="file" accept="application/pdf,image/*" data-receipt hidden></label>`}
+    </div>${p.id ? `<div class="row"><button class="btn dg" data-act="delpay">${ic('trash')} Elimina</button></div>` : ''}</div>
+    <div class="bbar duo"><button class="btn sec" data-act="savepay">Salva</button><button class="btn gold" data-act="savepaysend">${ic('send')} Salva e invia PDF</button></div>`;
+};
+
+/* ====== LAVORO: modulo ====== */
+function recentClients() { const seen = []; S.jobs.forEach(j => { if (!seen.includes(j.client)) seen.push(j.client); }); return seen.slice(0, 6); }
+const KN = { b: 'PRIMA', a: 'DOPO' };
+function slotHtml(k, i) {
+  const P = S.draft.pairs, ph = P[i][k], n = P.length;
+  if (!ph) return `<label class="slot empty"><span>${ic('cam')}Aggiungi<br>foto ${KN[k]}</span><input type="file" accept="image/*" data-slot="${k}:${i}"></label>`;
+  return `<div class="slot"><img src="${puUrl(ph)}" alt=""><span class="badge ${k === 'a' ? 'a' : ''}">${KN[k]}</span>
+    <div class="ctl">
+      <button data-act="mv" data-k="${k}" data-i="${i}" data-d="-1" aria-label="Su" ${i === 0 ? 'disabled' : ''}>▲</button>
+      <button data-act="mv" data-k="${k}" data-i="${i}" data-d="1" aria-label="Giù" ${i === n - 1 ? 'disabled' : ''}>▼</button>
+      <button class="d" data-act="rmslot" data-k="${k}" data-i="${i}" aria-label="Rimuovi">✕</button>
+    </div></div>`;
+}
+function pairsHtml() {
+  S.pu.forEach(u => URL.revokeObjectURL(u)); S.pu = [];
+  return S.draft.pairs.map((p, i) => `<div class="pair"><div class="pair-h"><span>Coppia ${i + 1}</span><button data-act="rmpair" data-i="${i}">Elimina coppia</button></div>
+    <div class="pslots">${slotHtml('b', i)}${slotHtml('a', i)}</div></div>`).join('');
+}
+const redrawPairs = () => { $('#pairs').innerHTML = pairsHtml(); };
+const draftJob = () => { const d = S.draft; return { workers: d.workers, hours: d.hours, rate: d.rate || 0, basis: jobBasis(d), crew: d.crew, expenses: d.expenses || [] }; };
+const jobBasis = d => { const cb = (compOf(d.client) || {}).basis || 'worker'; return d.flat ? 'flat' : cb === 'flat' ? 'worker' : cb; };
+const priceHtml = () => { const d = S.draft; return `<div class="chips tight"><button type="button" class="chip ${d.flat ? '' : 'on'}" data-act="setflat" data-v="0">Tariffa oraria</button><button type="button" class="chip ${d.flat ? 'on' : ''}" data-act="setflat" data-v="1">Prezzo a corpo</button></div>
+      <label class="f">${d.flat ? 'Prezzo totale del lavoro (€)' : 'Tariffa oraria dell’azienda (€/ora)'}</label>
+      <input class="in" id="f-rate" type="number" inputmode="decimal" step="0.5" min="0" data-f="rate" value="${d.rate || ''}" placeholder="${d.flat ? 'Es: 180' : 'Es: 14,50'}">${d.flat ? '<div class="hint" style="margin-top:8px">Incasso fisso: operatori e ore non cambiano il totale.</div>' : ''}`; };
+function sumsHtml() {
+  const j = draftJob(), rev = revenue(j), cost = crewCost(j), ex = expTotal(j), pr = rev - cost - ex;
+  if (!(rev > 0) && !cost && !ex) return '<div class="hint" style="margin:10px 0 0">Imposta la tariffa e la squadra per vedere incasso, costi e utile.</div>';
+  return `<div class="minis q"><div><small>Incasso</small><b>${eur(rev)}</b></div><div><small>Operatori</small><b>${eur(cost)}</b></div><div><small>Spese</small><b>${eur(ex)}</b></div><div class="${pr >= 0 ? 'good' : 'bad'}"><small>Utile netto</small><b>${eur(pr)}</b></div></div>`;
+}
+const updateSums = () => { const s = $('#f-sum'); if (s) s.innerHTML = sumsHtml(); };
+function expHtml() {
+  const d = S.draft;
+  return (d.expenses || []).map((x, i) => `<div class="crew"><div class="crow"><input class="in" data-exp="${i}:label" value="${esc(x.label)}" placeholder="Es: prodotti, trasporto, noleggio"><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-exp="${i}:amount" value="${x.amount || ''}" placeholder="€" style="max-width:110px"><button type="button" class="xbtn" data-act="rmexp" data-i="${i}" aria-label="Rimuovi">✕</button></div></div>`).join('') || '<div class="hint" style="margin:0">Nessuna spesa. Aggiungi materiali, trasporti o altro per vedere l’<b>utile netto</b>.</div>';
+}
+const redrawExp = () => { const e = $('#exps'); if (e) e.innerHTML = expHtml(); updateSums(); };
+function crewHtml() {
+  const d = S.draft;
+  const rows = d.crew.map((c, i) => `<div class="crew"><div class="crow">
+      <select class="in" data-crew="${i}:wid"><option value="">Scegli operatore</option>${S.workers.map(w => `<option value="${w.id}" ${w.id === c.wid ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select>
+      <button class="xbtn" data-act="rmcrew" data-i="${i}" aria-label="Rimuovi">✕</button></div>
+      <div class="two"><div><label class="f">Ore</label><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-crew="${i}:hours" value="${c.hours || ''}"></div>
+      <div><label class="f">Paga €/ora</label><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-crew="${i}:rate" value="${c.rate || ''}"></div></div>
+      <div class="ctot">${c.wid ? esc((workerOf(c.wid) || {}).name || '') + ': ' : ''}<b>${eur(c.hours * c.rate)}</b></div></div>`).join('');
+  return rows + (S.workers.length ? '' : `<div class="hint">Non hai ancora operatori in elenco.</div>`);
+}
+function redrawCrew() {
+  const d = S.draft; if (d.crew.length) { d.workers = d.crew.length; const w = $('#f-workers'); if (w) w.value = d.workers; }
+  const el = $('#crew'); if (el) el.innerHTML = crewHtml(); updateSums();
+}
+VIEWS.form = () => {
+  const d = S.draft, rc = recentClients();
+  return topbar(d.id ? 'Modifica lavoro' : 'Nuovo lavoro') + `<div class="wrap">
+    <div class="card"><h2>Dati del lavoro</h2>
+      <label class="f">Azienda per cui hai lavorato</label>
+      <input class="in" id="f-client" data-f="client" data-chg="client" list="cl" value="${esc(d.client)}" placeholder="Nome dell’azienda" autocomplete="off">
+      <datalist id="cl">${S.companies.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>
+      ${rc.length && !d.id ? `<div class="rc">${rc.map(n => `<button type="button" class="chip" data-act="pickclient" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
+      <div class="two"><div><label class="f">Data</label><input class="in" type="date" data-f="date" value="${esc(d.date)}"></div>
+      <div><label class="f">Tipo di servizio</label><select class="in" data-f="service">${SERVICES.map(s => `<option ${s === d.service ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>
+      <div id="svc-other" ${d.service === 'Altro' ? '' : 'hidden'}><label class="f">Che tipo di lavoro? (appare nel PDF)</label><input class="in" data-f="serviceOther" value="${esc(d.serviceOther || '')}" placeholder="Es: Pulizia vetrate, sgombero cantina"></div>
+      ${S.sites.length ? `<label class="f">Condominio / sede (facoltativo)</label><select class="in" data-f="siteUid"><option value="">— nessuno —</option>${S.sites.map(x => `<option value="${x.uid}" ${x.uid === d.siteUid ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
+      <label class="f">Indirizzo / luogo</label>
+      <input class="in" data-f="location" value="${esc(d.location)}" placeholder="Es: Via Roma 12, interno 3">
+      <div class="two"><div><label class="f">Stato del lavoro</label><select class="in" data-f="status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${k === d.status ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div><label class="f">Orario (facoltativo)</label><input class="in" type="time" data-f="time" value="${esc(d.time)}"></div></div>
+    </div>
+    <div class="card"><h2>Operatori e ore</h2>
+      <div class="rowb" style="margin-bottom:14px"><div><b class="nm">Mostra nel PDF</b><div class="meta" id="hrs-meta">${d.showHours === false ? 'Nascosti: il cliente non vede operatori e ore' : 'Visibili nel rapporto'}</div></div><button type="button" class="switch ${d.showHours === false ? '' : 'on'}" id="hrs-sw" data-act="swhours" aria-label="Mostra operatori e ore nel PDF"></button></div>
+      <div class="two">
+        <div><label class="f">Numero operatori</label><div class="step"><button type="button" data-act="step" data-f="workers" data-d="-1">−</button><input id="f-workers" type="number" inputmode="numeric" min="1" data-f="workers" value="${d.workers}"><button type="button" data-act="step" data-f="workers" data-d="1">+</button></div></div>
+        <div><label class="f">Ore di lavoro</label><div class="step"><button type="button" data-act="step" data-f="hours" data-d="-0.5">−</button><input id="f-hours" type="number" inputmode="decimal" step="0.5" min="0.5" data-f="hours" value="${d.hours}"><button type="button" data-act="step" data-f="hours" data-d="0.5">+</button></div></div>
+      </div>
+    </div>
+    <div class="card priv"><h2>Incasso <small>privato • non nel PDF</small></h2>
+      <div id="f-pricebox">${priceHtml()}</div>
+      <label class="f">Scadenza pagamento (facoltativo)</label><input class="in" type="date" data-f="due" value="${esc(d.due)}">
+      <div id="f-sum">${sumsHtml()}</div>
+    </div>
+    <div class="card priv"><h2>Spese del lavoro <small>materiali, trasporti • privato</small></h2>
+      <div id="exps">${expHtml()}</div>
+      <button type="button" class="btn sec addpair" data-act="addexp">${ic('plus')} Aggiungi spesa</button>
+    </div>
+    <div class="card priv"><h2>Squadra <small>chi ha lavorato • privato</small></h2>
+      <div id="crew">${crewHtml()}</div>
+      <button type="button" class="btn sec addpair" data-act="addcrew">${ic('plus')} Aggiungi operatore</button>
+      <button type="button" class="chip" style="margin-top:10px" data-act="quickworker">+ Crea un nuovo operatore</button>
+    </div>
+    <div class="card"><h2>Foto prima / dopo</h2>
+      <div class="hint">Seleziona <b>più foto insieme</b> dalla galleria. Poi sistema gli abbinamenti con le frecce ▲ ▼ così ogni foto PRIMA ha di fronte la sua foto DOPO.</div>
+      <div class="bulk">
+        <label class="btn sec">${ic('imgs')}Aggiungi foto PRIMA<input type="file" accept="image/*" multiple data-bulk="b"></label>
+        <label class="btn gold">${ic('imgs')}Aggiungi foto DOPO<input type="file" accept="image/*" multiple data-bulk="a"></label>
+      </div>
+      <div id="pairs">${pairsHtml()}</div>
+      <button type="button" class="btn sec addpair" data-act="addpair">${ic('plus')} Aggiungi coppia vuota</button>
+    </div>
+    <div class="card"><h2>Video <small>facoltativo • online</small></h2>
+      ${cloudCfg() ? `<label class="btn sec fl">${ic('imgs')} Aggiungi video<input type="file" accept="video/*" multiple data-video></label>
+      <div id="vids">${vidsHtml()}</div><div class="hint" style="margin-top:10px">Massimo 100 MB per video. Il video viene caricato subito su Cloudinary: serve la connessione.</div>`
+      : `<div class="hint">Per aggiungere video e link alle foto nel PDF, configura i <b>Link online</b>.</div><button class="chip on" data-act="gocloud">Configura link online</button>`}
+    </div>
+    <div class="card"><h2>Note (facoltativo)</h2><textarea class="in" data-f="notes" placeholder="Altri dettagli da inserire nel rapporto">${esc(d.notes)}</textarea></div>
+  </div>
+  <div class="bbar"><button class="btn" data-act="save">Salva lavoro</button></div>`;
+};
+
+VIEWS.detail = () => {
+  const j = S.job;
+  const side = (ph, k) => ph
+    ? (() => { const u = track(ph); return `<div class="slot" data-act="zoom" data-src="${u}"><img src="${u}" alt=""><span class="badge ${k === 'a' ? 'a' : ''}">${KN[k]}</span></div>`; })()
+    : `<div class="slot none">Nessuna foto</div>`;
+  const rev = revenue(j), cost = crewCost(j);
+  return topbar(j.client, { action: `<button class="icon-btn" data-act="edit" aria-label="Modifica">${ic('edit')}</button>` }) + `<div class="wrap">
+    <div class="card"><div class="kv">
+      <div class="full"><small>Azienda</small><b>${esc(j.client)}</b></div>
+      <div><small>N. fattura</small><b>${pad(j.no || 0, 4)}</b></div>
+      <div><small>Data</small><b>${esc(fmtDate(j.date))}</b></div>
+      <div><small>Servizio</small><b>${esc(j.service)}</b></div>
+      <div class="full"><small>Luogo</small><b>${esc(j.location || '—')}</b></div>
+      <div><small>Operatori</small><b>${wTxt(j.workers)}</b></div>
+      <div><small>Ore</small><b>${hTxt(j.hours)}</b></div>
+      <div class="full dark"><small>Totale ore di lavoro</small><b>${nf(j.workers * j.hours)} ore di lavoro</b></div>
+      ${j.notes ? `<div class="full"><small>Note</small><b style="font-weight:600;color:var(--ink)">${esc(j.notes).replace(/\n/g, '<br>')}</b></div>` : ''}
+    </div></div>
+    <div class="card"><h2>Stato e incasso</h2>
+      <div class="chips tight" style="flex-wrap:wrap;overflow:visible">${Object.entries(STATUS).map(([k, l]) => `<button class="chip ${j.status === k ? 'on' : ''}" data-act="setstatus" data-v="${k}">${l}</button>`).join('')}</div>
+      ${isPlanned(j) ? '<div class="hint" style="margin-top:10px">Lavoro pianificato: non conta ancora in incassi, ore e saldi degli operatori. Passa a “In corso” o “Finito” quando lo esegui.</div>' : ''}
+      ${rev > 0 && !isPlanned(j) ? `<div class="minis q"><div><small>Fatturato</small><b>${eur(rev)}</b></div><div><small>Da incassare</small><b>${eur(outstanding(j))}</b></div></div>
+      <div class="two"><div><label class="f">Già incassato (€)</label><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-jrec value="${j.received || ''}" placeholder="0"></div>
+      <div><label class="f">Scadenza</label><input class="in" type="date" data-jdue value="${esc(j.due)}"></div></div>
+      ${outstanding(j) > 0 ? `<button class="btn gold addpair" data-act="markpaid">${ic('euro')} Segna come pagato (${eur(outstanding(j))})</button>` : ''}
+      ${isOverdue(j) ? `<div class="hint" style="margin-top:10px;color:var(--dg)"><b>Pagamento scaduto</b> il ${fmtD(j.due)}</div>` : ''}` : ''}</div>
+    ${j.rate > 0 || j.crew.length || j.expenses.length ? `<div class="card priv"><h2>Dati privati <small>non nel PDF</small></h2>
+      <div class="minis q"><div><small>Incasso</small><b>${eur(rev)}</b></div><div><small>Operatori</small><b>${eur(cost)}</b></div><div><small>Spese</small><b>${eur(expTotal(j))}</b></div><div class="${rev - cost - expTotal(j) >= 0 ? 'good' : 'bad'}"><small>Utile netto</small><b>${eur(rev - cost - expTotal(j))}</b></div></div>
+      ${j.rate > 0 ? `<div class="meta" style="margin-top:8px">${j.basis === 'flat' ? 'Prezzo a corpo ' + eur(j.rate) : 'Tariffa ' + eur(j.rate) + '/ora • ' + BASIS[j.basis]}</div>` : ''}
+      ${j.expenses.map(x => `<div class="li slim"><div><b>${esc(x.label || 'Spesa')}</b></div><div class="amt"><b>${eur(x.amount)}</b></div></div>`).join('')}
+      ${j.crew.map(c => `<div class="li slim"><div><b>${esc((workerOf(c.wid) || { name: 'Operatore eliminato' }).name)}</b></div><div class="amt"><b>${eur(c.hours * c.rate)}</b><small>${nf(c.hours)} h × ${eur(c.rate)}</small></div></div>`).join('')}</div>` : ''}
+    ${j.videos.length ? `<div class="card"><h2>Video online</h2>${j.videos.map(v => `<div class="li slim"><div style="min-width:0"><b>${esc(v.name)}</b><small>${mb(v.size || 0)}</small></div><div class="amt"><a class="lnk" href="${esc(v.url)}" target="_blank" rel="noopener">Guarda</a> <a class="lnk" href="${esc(dlUrl(v.url))}" target="_blank" rel="noopener">Scarica</a></div></div>`).join('')}</div>` : ''}
+    <div class="card"><h2>Foto prima / dopo</h2>
+      ${j.pairs.length ? j.pairs.map(p => `<div class="dpair">${side(p.b, 'b')}${side(p.a, 'a')}</div>`).join('') : '<div style="color:var(--mu);font-size:14px">Nessuna foto</div>'}
+    </div>
+    <div class="card"><div class="rowb"><div><b class="nm">Operatori e ore nel PDF</b><div class="meta">${j.showHours ? 'Visibili nel rapporto' : 'Nascosti: il cliente non li vede'}</div></div><button class="switch ${j.showHours ? 'on' : ''}" data-act="hourstoggle" aria-label="Operatori e ore nel PDF"></button></div></div>
+    <div class="card"><div class="rowb"><div><b class="nm">Link online nel PDF</b><div class="meta">${cloudCfg() ? 'Pulsanti “Guarda online” e “Scarica” per foto e video' : 'Non ancora configurato'}</div></div>
+      ${cloudCfg() ? `<button class="switch ${useLinks() ? 'on' : ''}" data-act="linkstoggle" aria-label="Link online"></button>` : `<button class="chip on" data-act="gocloud">Configura</button>`}</div></div>
+    <div class="row"><button class="btn dg" data-act="del" data-id="${j.id}">${ic('trash')} Elimina lavoro</button></div>
+  </div>
+  <div class="bbar"><button class="btn gold" data-act="pdf" data-id="${j.id}">${ic('send')} Crea rapporto PDF e invia</button></div>`;
+};
+
+/* ====== INCASSI ====== */
+const outRow = j => `<div class="li slim click" data-act="open" data-id="${j.id}"><div><b>N. ${j.no || ''} • ${esc(fmtD(j.date))}</b><div class="meta">${esc(j.location || j.service)}${j.due ? ' • scad. ' + fmtD(j.due) : ''}</div></div><div class="amt ${isOverdue(j) ? 'late' : ''}"><b>${eur(outstanding(j))}</b>${isOverdue(j) ? '<small>Scaduto</small>' : ''}</div></div>`;
+VIEWS.incassi = () => {
+  const os = S.jobs.filter(j => outstanding(j) > 0), tot = os.reduce((a, j) => a + outstanding(j), 0), late = os.filter(isOverdue).reduce((a, j) => a + outstanding(j), 0);
+  const by = {}; os.forEach(j => (by[j.client] = by[j.client] || []).push(j));
+  const groups = Object.keys(by).sort((a, b) => by[b].reduce((x, j) => x + outstanding(j), 0) - by[a].reduce((x, j) => x + outstanding(j), 0)).map(c => {
+    const g = by[c].sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || a.date.localeCompare(b.date));
+    return `<div class="card"><div class="rowb"><b class="nm">${esc(c)}</b><span class="pill gold">${eur(g.reduce((a, j) => a + outstanding(j), 0))}</span></div>${g.map(j => outRow(j).replace('</div></div>', '</div></div>')).join('')}</div>`; }).join('');
+  return topbar('Da incassare') + `<div class="wrap"><div class="minis q"><div><small>Totale da incassare</small><b>${eur(tot)}</b></div><div class="${late > 0 ? 'bad' : 'good'}"><small>Scaduto</small><b>${eur(late)}</b></div></div>
+  <div class="hint" style="margin-top:12px">Qui vedi i lavori con un prezzo non ancora incassato. Aprendo un lavoro puoi segnarlo come pagato o registrare un acconto. Privato: non appare nei PDF.</div>
+  ${groups || '<div class="empty"><b>Tutto incassato ✓</b>Non ci sono pagamenti in sospeso</div>'}</div>` + navHtml();
+};
+
+/* ====== REPORT ====== */
+const monthsAvail = () => [...new Set(S.jobs.map(j => (j.date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+const MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
+const monthName = m => m ? MESI[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4) : 'Tutto il periodo';
+VIEWS.report = () => {
+  const r = S.rp, ms = monthsAvail();
+  const js = real(S.jobs).filter(j => (!r.m || (j.date || '').startsWith(r.m)) && (r.c === 'all' || j.client === r.c));
+  const sum = f => js.reduce((a, j) => a + f(j), 0), fat = sum(revenue), cost = sum(crewCost), ex = sum(expTotal), net = fat - cost - ex, inc = sum(collected);
+  const by = {}; js.forEach(j => { const g = by[j.client] = by[j.client] || { n: 0, f: 0, u: 0 }; g.n++; g.f += revenue(j); g.u += profit(j); });
+  const rows = Object.keys(by).sort((a, b) => by[b].f - by[a].f).map(c => `<div class="li slim"><div><b>${esc(c)}</b><div class="meta">${by[c].n} ${by[c].n === 1 ? 'lavoro' : 'lavori'} • fatturato ${eur(by[c].f)}</div></div><div class="amt"><b>${eur(by[c].u)}</b><small>utile</small></div></div>`).join('');
+  const pm = r.m ? ms.indexOf(r.m) : -1;
+  return topbar('Report e utile') + `<div class="wrap">
+    <div class="card"><div class="two"><div><label class="f">Periodo</label><select class="in" data-rp="m"><option value="">Tutto</option>${ms.map(m => `<option value="${m}" ${m === r.m ? 'selected' : ''}>${monthName(m)}</option>`).join('')}</select></div>
+    <div><label class="f">Azienda</label><select class="in" data-rp="c"><option value="all">Tutte</option>${S.companies.map(c => `<option ${c.name === r.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div></div></div>
+    <div class="card priv"><h2>${monthName(r.m)} <small>privato</small></h2>
+    <div class="minis q"><div><small>Lavori</small><b>${js.length}</b></div><div><small>Ore di lavoro</small><b>${nf(sumHours(js))}</b></div><div><small>Fatturato</small><b>${eur(fat)}</b></div><div><small>Incassato</small><b>${eur(inc)}</b></div><div><small>Costo operatori</small><b>${eur(cost)}</b></div><div><small>Spese</small><b>${eur(ex)}</b></div><div class="${net >= 0 ? 'good' : 'bad'}" style="grid-column:1/-1"><small>Utile netto</small><b>${eur(net)}</b></div></div></div>
+    ${rows ? `<div class="card"><h2>Per azienda</h2>${rows}</div>` : '<div class="empty"><b>Nessun dato</b>Non ci sono lavori nel periodo scelto</div>'}
+    <div class="note">I lavori pianificati (Nuovo / Concordato) non sono conteggiati. Utile netto = fatturato − costo operatori − spese.</div></div>` + navHtml();
+};
+
+/* ====== CONDOMINI / SEDI ====== */
+VIEWS.sites = () => {
+  const q = lc(S.sq || ''), l = S.sites.filter(x => !q || lc(x.name + ' ' + x.address + ' ' + x.manager).includes(q));
+  return topbar('Condomini e sedi', { action: `<button class="icon-btn" data-act="newsite" aria-label="Nuovo condominio">${ic('plus')}</button>` }) + `<div class="wrap">
+  <div class="search" style="margin-bottom:12px">${ic('search')}<input data-sq type="search" placeholder="Cerca condominio, via, amministratore..." value="${esc(S.sq || '')}"></div>
+  <div id="slist">${sitesList(l)}</div></div>` + navHtml();
+};
+const sitesList = l => l.map(x => { const n = S.jobs.filter(j => j.siteUid === x.uid).length;
+  return `<div class="card click" data-act="site" data-id="${x.id}"><div class="rowb"><b class="nm">${esc(x.name)}</b>${(x.bagDays || []).length ? `<span class="pill gold">🗑 ${x.bagDays.map(d => DAYS[d]).join(' ')}</span>` : ''}</div>
+  <div class="meta">${esc(x.address || '')}${x.manager ? ' • Amm.: ' + esc(x.manager) : ''} • ${n} ${n === 1 ? 'lavoro' : 'lavori'}</div></div>`; }).join('') || '<div class="empty"><b>Nessun condominio</b>Aggiungi i condomini che pulisci con il pulsante +: indirizzo, amministratore, giorni dei sacchi.</div>';
+VIEWS.site = () => {
+  const x = S.sd, hist = x.id ? S.jobs.filter(j => j.siteUid === x.uid) : [];
+  return topbar(x.id ? 'Condominio' : 'Nuovo condominio') + `<div class="wrap">
+  <div class="card"><h2>Dati</h2>
+    <label class="f">Nome condominio / sede</label><input class="in" data-o="sd" data-k="name" value="${esc(x.name)}" placeholder="Es: Condominio Aurora">
+    <label class="f">Indirizzo</label><input class="in" data-o="sd" data-k="address" value="${esc(x.address)}" placeholder="Via, numero, città">
+    <div class="two"><div><label class="f">Amministratore</label><input class="in" data-o="sd" data-k="manager" value="${esc(x.manager)}"></div>
+    <div><label class="f">Telefono</label><input class="in" inputmode="tel" data-o="sd" data-k="phone" value="${esc(x.phone)}"></div></div>
+    <div class="two"><div><label class="f">N. appartamenti</label><input class="in" type="number" inputmode="numeric" data-o="sd" data-k="apts" data-t="n" value="${x.apts || ''}"></div>
+    <div><label class="f">Azienda (facoltativo)</label><select class="in" data-o="sd" data-k="client"><option value="">—</option>${S.companies.map(c => `<option ${c.name === x.client ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div></div>
+    <label class="f">Giorni di ritiro sacchi (Giro Sacchi)</label>
+    <div class="chips tight" id="bagd">${bagChips(x)}</div>
+    <label class="f">Accesso / chiavi / codici</label><textarea class="in" data-o="sd" data-k="access" placeholder="Es: chiavi dal portinaio, codice cancello 1234">${esc(x.access)}</textarea>
+    <label class="f">Note</label><textarea class="in" data-o="sd" data-k="note">${esc(x.note)}</textarea></div>
+  ${x.id ? `<button class="btn sec" data-act="sitejob">${ic('plus')} Nuovo lavoro qui</button>
+  <div class="card" style="margin-top:12px"><h2>Storico lavori (${hist.length})</h2>${hist.map(j => `<div class="li slim click" data-act="open" data-id="${j.id}"><div><b>${esc(fmtD(j.date))} • ${esc(j.service)}</b><div class="meta">${esc(STATUS[j.status])}${revenue(j) > 0 ? ' • ' + eur(revenue(j)) : ''}</div></div>${ic('chev')}</div>`).join('') || '<div class="meta">Nessun lavoro ancora</div>'}</div>
+  <div class="row"><button class="btn dg" data-act="delsite">${ic('trash')} Elimina condominio</button></div>` : ''}
+  </div><div class="bbar"><button class="btn" data-act="savesite">Salva</button></div>`;
+};
+const bagChips = x => [1, 2, 3, 4, 5, 6, 0].map(d => `<button type="button" class="chip ${(x.bagDays || []).includes(d) ? 'on' : ''}" data-act="bagday" data-v="${d}">${DAYS[d]}</button>`).join('');
+async function saveSite() {
+  const x = S.sd; x.name = (x.name || '').trim(); if (!x.name) return toast('Scrivi il nome del condominio');
+  if (!x.uid) x.uid = uid(); await putRec('sites', x); await load(); toast('Salvato ✓'); goBack();
+}
+
+/* ====== AGENDA ====== */
+const dayJobs = ds => S.jobs.filter(j => j.date === ds).sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
+const crewNames = j => (j.crew || []).map(c => (workerOf(c.wid) || {}).name).filter(Boolean);
+const dayPlanText = ds => {
+  const js = dayJobs(ds), d = new Date(ds + 'T00:00:00');
+  const lines = js.map(j => `• ${j.time ? j.time + ' – ' : ''}${j.location || j.service}${j.location ? ' (' + j.service + ')' : ''}${crewNames(j).length ? ' — ' + crewNames(j).join(', ') : ''}`);
+  const bags = S.sites.filter(x => (x.bagDays || []).includes(d.getDay())).map(x => `🗑 Sacchi: ${x.name}${x.address ? ' – ' + x.address : ''}`);
+  return `${cfgName()} — Programma ${DAYS_L[d.getDay()]} ${fmtD(ds)}\n` + [...lines, ...bags].join('\n');
+};
+const cfgName = () => getCfg().name || 'Tervano Service';
+VIEWS.agenda = () => {
+  const a = S.ag || weekStart(todayStr()), days = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(a, i)), t = todayStr();
+  const body = days.map(ds => { const d = new Date(ds + 'T00:00:00'), js = dayJobs(ds), bags = S.sites.filter(x => (x.bagDays || []).includes(d.getDay()));
+    return `<div class="ag ${ds === t ? 'today' : ''}"><div class="agh"><b>${DAYS_L[d.getDay()]} <span>${fmtD(ds).slice(0, 5)}</span></b><span>${js.length || bags.length ? `<button class="chip" data-act="sharedday" data-d="${ds}">${ic('send')}</button>` : ''}<button class="chip on" data-act="newappt" data-d="${ds}">+</button></span></div>
+    ${js.map(j => `<div class="li slim click ${isPlanned(j) ? 'plan' : ''}" data-act="open" data-id="${j.id}"><div><b>${j.time ? esc(j.time) + ' • ' : ''}${esc(j.client)}</b><div class="meta">${esc(j.location || j.service)}${crewNames(j).length ? ' • ' + esc(crewNames(j).join(', ')) : ''}</div></div>${stTag(j) || `<span class="tag">${esc(STATUS[j.status])}</span>`}</div>`).join('')}
+    ${bags.map(x => `<div class="li slim bag" data-act="site" data-id="${x.id}"><div><b>🗑 Giro Sacchi</b><div class="meta">${esc(x.name)}${x.address ? ' • ' + esc(x.address) : ''}</div></div></div>`).join('')}
+    ${js.length || bags.length ? '' : '<div class="meta" style="padding:4px 0">Libero</div>'}</div>`; }).join('');
+  return topbar('Agenda') + `<div class="wrap"><div class="agnav"><button class="chip" data-act="agprev">‹</button><b>${fmtD(a).slice(0, 5)} – ${fmtD(days[6]).slice(0, 5)}</b><button class="chip" data-act="agnext">›</button><button class="chip" data-act="agtoday">Oggi</button></div>${body}
+  <div class="note">Gli appuntamenti “Nuovo / Concordato” sono pianificati: non contano nelle ore, negli incassi o nei saldi finché non li segni come In corso / Finito. L’invio del programma agli operatori non mostra mai i nomi dei clienti.</div></div>` + navHtml();
+};
+
+/* ====== ALTRO / IMPOSTAZIONI / BACKUP ====== */
+VIEWS.more = () => {
+  const lb = lastBackup();
+  return topbar('Altro', { noback: true }) + `<div class="wrap">
+    <div class="card click" data-act="goagenda"><div class="rowb"><div><b class="nm">Agenda</b><div class="meta">Appuntamenti della settimana e Giro Sacchi</div></div>${ic('chev')}</div></div>
+    <div class="card click" data-act="gosites"><div class="rowb"><div><b class="nm">Condomini e sedi</b><div class="meta">${S.sites.length} salvati • amministratore, accessi, sacchi</div></div>${ic('chev')}</div></div>
+    <div class="card click" data-act="goincassi"><div class="rowb"><div><b class="nm">Da incassare</b><div class="meta">Fatture e pagamenti in sospeso</div></div>${ic('chev')}</div></div>
+    <div class="card click" data-act="goreport"><div class="rowb"><div><b class="nm">Report e utile</b><div class="meta">Mese per mese: incassi, costi, utile netto</div></div>${ic('chev')}</div></div>
+    <div class="card click" data-act="settings"><div class="rowb"><div><b class="nm">Dati della tua azienda</b><div class="meta">Nome, logo e telefono nel rapporto PDF</div></div>${ic('chev')}</div></div>
+    <div class="card click" data-act="gocloud"><div class="rowb"><div><b class="nm">Link online per foto e video</b><div class="meta">${cloudCfg() ? 'Collegato ✓ — attivo nei PDF' : 'Non configurato'}</div></div>${ic('chev')}</div></div>
+    <div class="card"><h2>Backup dei dati</h2>
+      <div class="hint">Il backup contiene lavori, foto, aziende, operatori, ore e pagamenti. Salvalo su Google Drive o invialo a te stesso su WhatsApp. ${lb ? `<br><b>Ultimo backup: ${fmtD(iso(new Date(lb)))}</b>` : '<br><b>Non hai ancora fatto nessun backup.</b>'}</div>
+      <button class="btn" data-act="backup">${ic('dl')} Crea backup</button>
+      <label class="btn sec fl" style="margin-top:10px">${ic('ul')} Ripristina da un backup<input type="file" data-restore></label>
+      <div class="note">Il ripristino <b>unisce</b> i dati del backup a quelli già presenti, senza cancellare niente e senza creare doppioni.</div>
+    </div>
+    <div class="note" style="text-align:center">Registro lavori di pulizia • v4</div>
+  </div>` + navHtml();
+};
+VIEWS.settings = () => {
+  const c = S.cfgDraft || getCfg(); S.cfgDraft = c;
+  return topbar('Dati della tua azienda') + `<div class="wrap">
+    ${!getCfg().name ? `<div class="note" style="margin:0 0 14px">Benvenuto! Scrivi il nome della tua azienda e il tuo numero di telefono: compariranno in cima a ogni rapporto PDF. Puoi cambiarli quando vuoi.</div>` : ''}
+    <div class="card">
+      <label class="f">Nome azienda</label><input class="in" data-c="name" value="${esc(c.name)}" placeholder="Nome della tua azienda">
+      <label class="f">Sottotitolo</label><input class="in" data-c="tagline" value="${esc(c.tagline)}">
+      <label class="f">Telefono (appare nel rapporto)</label><input class="in" data-c="phone" inputmode="tel" value="${esc(c.phone)}" placeholder="+39 ...">
+      <label class="f">Logo (facoltativo)</label>
+      <div style="display:flex;gap:12px;align-items:center">
+        <div class="logo-prev">${c.logo ? `<img src="${c.logo}" alt="">` : 'Logo'}</div>
+        <div style="flex:1"><label class="btn sec fl" style="padding:10px">Scegli immagine<input type="file" accept="image/*" data-logo></label>
+        ${c.logo ? `<button class="btn dg" style="padding:8px;margin-top:8px" data-act="rmlogo">Rimuovi logo</button>` : ''}</div>
+      </div>
+    </div>
+    <button class="btn" data-act="savecfg">Salva</button>
+    <div class="note">I dati e le foto sono salvati solo su questo telefono. Fai il backup spesso (scheda “Altro”).</div>
+  </div>`;
+};
+
+/* --- backup: file unico con foto (formato binario CLBK0001) --- */
+async function buildBackup() {
+  const [jobs, companies, workers, entries, payments, sites] = (await Promise.all(STORES.map(raw)));
+  const blobs = []; let off = 0;
+  const ref = b => { if (!b) return null; const r = { o: off, l: b.size, t: b.type }; blobs.push(b); off += b.size; return r; };
+  const jobsOut = jobs.map(normJob).map(j => ({ ...j, pairs: j.pairs.map(p => ({ b: ref(p.b), a: ref(p.a) })) }));
+  const meta = { v: 1, created: Date.now(), cfg: getCfg(), jobs: jobsOut, companies, workers, entries, sites, payments: payments.map(p => ({ ...p, file: ref(p.file) })) };
+  const json = new TextEncoder().encode(JSON.stringify(meta));
+  const head = new Uint8Array(12); head.set(new TextEncoder().encode('CLBK0001'), 0); new DataView(head.buffer).setUint32(8, json.length, true);
+  return new Blob([head, json, ...blobs], { type: 'application/octet-stream' });
+}
+const mb = n => (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
+async function openBackup() {
+  toast('Preparazione backup...');
+  const blob = await makeZip([{ name: 'backup.clbk', blob: await buildBackup() }]);
+  const nm = (getCfg().name || 'registro').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'registro';
+  S.bk = { blob, name: `Backup-${nm}-${todayStr()}.zip` };
+  history.pushState({ v: 'modal' }, '');
+  $('#modal').innerHTML = `<div class="modal"><div class="mh"><span>Backup pronto</span><button class="icon-btn" data-act="closem" aria-label="Chiudi">${ic('x')}</button></div>
+    <div class="mb" style="justify-content:center"><div class="card" style="width:100%;max-width:520px;text-align:center">
+      <div style="color:var(--p)">${ic('shield')}</div><b style="color:var(--p)">${esc(S.bk.name)}</b><div class="meta">${mb(blob.size)}</div>
+      <div class="hint" style="margin-top:12px">Tocca “Salva / Invia” e scegli <b>Drive</b> o <b>WhatsApp</b> (invialo a te stesso). Per ripristinare, scegli questo stesso file in “Ripristina da un backup”: non serve aprirlo o decomprimerlo. Conserva il file in un posto sicuro.</div></div></div>
+    <div class="mf"><button class="btn" data-act="bkshare">${ic('send')} Salva / Invia</button><button class="btn sec" style="width:auto;padding:15px 18px" data-act="bkdl" aria-label="Scarica">${ic('dl')}</button></div></div>`;
+}
+async function shareBackup() {
+  const { blob, name } = S.bk, file = new File([blob], name, { type: 'application/zip' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); lsSet('cl_lastbackup', Date.now()); toast('Backup salvato ✓'); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  download(blob, name); lsSet('cl_lastbackup', Date.now()); toast('Backup scaricato ✓');
+}
+async function restoreBackup(file) {
+  { const m = new Uint8Array(await file.slice(0, 30).arrayBuffer());
+    if (m[0] === 0x50 && m[1] === 0x4b && m[2] === 3 && m[3] === 4) { const dv = new DataView(m.buffer), st = 30 + dv.getUint16(26, true) + dv.getUint16(28, true); file = file.slice(st, st + dv.getUint32(18, true)); } }
+  const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  if (String.fromCharCode(...head.slice(0, 8)) !== 'CLBK0001') throw new Error('Formato non valido');
+  const len = new DataView(head.buffer).getUint32(8, true), base = 12 + len;
+  const meta = JSON.parse(await file.slice(12, base).text());
+  const blobOf = async r => r ? new Blob([await file.slice(base + r.o, base + r.o + r.l).arrayBuffer()], { type: r.t || 'image/jpeg' }) : null;
+  const cnt = { jobs: 0, workers: 0, entries: 0, payments: 0, companies: 0, sites: 0 };
+  const have = {}; for (const st of STORES) have[st] = new Map((await raw(st)).map(r => [r.uid, r]));
+  const wmap = {}, jmap = {};
+  for (const w of meta.workers || []) { const ex = have.workers.get(w.uid); if (ex) wmap[w.id] = ex.id; else { const o = { ...w }; delete o.id; wmap[w.id] = await putRec('workers', o); cnt.workers++; } }
+  for (const j of meta.jobs || []) {
+    const ex = have.jobs.get(j.uid); if (ex) { jmap[j.id] = ex.id; continue; }
+    const o = { ...j }; delete o.id; o.pairs = [];
+    for (const p of j.pairs || []) o.pairs.push({ b: await blobOf(p.b), a: await blobOf(p.a) });
+    o.crew = (j.crew || []).map(c => ({ ...c, wid: wmap[c.wid] ?? c.wid }));
+    jmap[j.id] = await putRec('jobs', o); cnt.jobs++;
+  }
+  for (const e of meta.entries || []) { if (have.entries.has(e.uid) || wmap[e.wid] === undefined) continue; const o = { ...e }; delete o.id; o.wid = wmap[e.wid]; o.jobId = e.jobId ? (jmap[e.jobId] ?? null) : null; await putRec('entries', o); cnt.entries++; }
+  for (const p of meta.payments || []) { if (have.payments.has(p.uid) || wmap[p.wid] === undefined) continue; const o = { ...p }; delete o.id; o.file = await blobOf(p.file); o.wid = wmap[p.wid]; await putRec('payments', o); cnt.payments++; }
+  for (const x of meta.sites || []) { if (have.sites.has(x.uid)) continue; const o = { ...x }; delete o.id; await putRec('sites', o); cnt.sites++; }
+  const names = new Set([...have.companies.values()].map(c => lc(c.name)));
+  for (const c of meta.companies || []) { if (names.has(lc(c.name))) continue; const o = { ...c }; delete o.id; await putRec('companies', o); names.add(lc(c.name)); cnt.companies++; }
+  if (meta.cfg) { const cur = getCfg(), nc = { ...cur }; for (const k of Object.keys(meta.cfg)) if (meta.cfg[k] && (!cur[k] || cur[k] === DEF_CFG[k])) nc[k] = meta.cfg[k]; setCfg(nc); }
+  return cnt;
+}
+
+/* ====== Link online (Cloudinary): foto e video ====== */
+const cloudCfg = () => { const c = getCfg(), cloud = (c.cloud || '').trim(), preset = (c.preset || '').trim(); return cloud && preset ? { cloud, preset } : null; };
+const useLinks = () => !!cloudCfg() && lsGet('cl_uselinks', '1') === '1';
+const dlUrl = u => String(u).replace('/upload/', '/upload/fl_attachment/');
+const safeSeg = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
+const folderFor = (client, date) => `${safeSeg(getCfg().name || 'registro')}/${safeSeg(client)}/${date}`;
+function cloudUpload(blob, o = {}) {
+  return new Promise((res, rej) => {
+    const cc = cloudCfg(); if (!cc) return rej(new Error('Link online non configurati'));
+    const fd = new FormData(); fd.append('file', blob, o.name || 'file'); fd.append('upload_preset', cc.preset);
+    if (o.folder) fd.append('folder', o.folder); if (o.tags) fd.append('tags', o.tags);
+    const x = new XMLHttpRequest(); x.open('POST', `https://api.cloudinary.com/v1_1/${encodeURIComponent(cc.cloud)}/auto/upload`);
+    if (o.onProgress) x.upload.onprogress = e => { if (e.lengthComputable) o.onProgress(Math.min(99, Math.floor(e.loaded / e.total * 100))); };
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch { } if (x.status >= 200 && x.status < 300 && j.secure_url) res(j); else rej(new Error((j.error && j.error.message) || ('Errore ' + x.status))); };
+    x.onerror = () => rej(new Error('Connessione assente o bloccata'));
+    x.ontimeout = () => rej(new Error('Tempo scaduto')); x.timeout = 10 * 60 * 1000;
+    x.send(fd);
+  });
+}
+async function fp(blob) {
+  try { const h = await crypto.subtle.digest('SHA-1', await blob.slice(0, 65536).arrayBuffer()); return blob.size + '-' + [...new Uint8Array(h)].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join(''); }
+  catch { return blob.size + '-' + blob.type; }
+}
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = u8 => { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+async function makeZip(files) {
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+  const d = new Date(), dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)), dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate());
+  for (const f of files) {
+    const data = new Uint8Array(await f.blob.arrayBuffer()), nm = enc.encode(f.name), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+    h.setUint16(10, dt, true); h.setUint16(12, dd, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+    parts.push(h.buffer, nm, data);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+    c.setUint16(12, dt, true); c.setUint16(14, dd, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    cen.push(c.buffer, nm); off += 30 + nm.length + data.length;
+  }
+  const csz = cen.reduce((a, b) => a + b.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, csz, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...cen, e.buffer], { type: 'application/zip' });
+}
+const zipKey = async (k, fps) => { const h = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(fps.join('|'))); return `zip:${k}:` + [...new Uint8Array(h)].slice(0, 6).map(b => b.toString(16).padStart(2, '0')).join(''); };
+async function zipKeys(job) {
+  const out = {};
+  for (const k of ['b', 'a']) { const bl = job.pairs.map(p => p[k]).filter(Boolean); if (bl.length) out[k] = { blobs: bl, key: await zipKey(k, await Promise.all(bl.map(fp))) }; }
+  return out;
+}
+async function ensureZips(job, status) {
+  const ups = job.uploads = job.uploads || {}, zk = await zipKeys(job); let failed = 0, err = '', made = false;
+  for (const k of ['b', 'a']) {
+    const z = zk[k]; if (!z || ups[z.key]) continue;
+    const lab = k === 'b' ? 'prima' : 'dopo';
+    try {
+      status(`Creo l’archivio ZIP delle foto ${lab}...`);
+      const files = []; for (let i = 0; i < z.blobs.length; i++) { const jb = await asJpeg(z.blobs[i]); files.push({ name: `${lab}-${String(i + 1).padStart(2, '0')}.jpg`, blob: jb }); }
+      const zb = await makeZip(files);
+      status(`Caricamento ZIP foto ${lab}...`, 0);
+      const r = await cloudUpload(zb, { name: `${lab}-${safeSeg(job.client)}-${job.date}.zip`, folder: folderFor(job.client, job.date), tags: 'registro-pulizie', onProgress: pc => status(`Caricamento ZIP foto ${lab}...`, pc) });
+      ups[z.key] = r.secure_url; made = true;
+    } catch (e) { failed++; err = e.message; }
+  }
+  if (made) { const rec = await getRec('jobs', job.id); if (rec) { rec.uploads = ups; await putRec('jobs', rec); } }
+  return { failed, err };
+}
+const setLoad = (txt, pct) => { const l = $('#modal .load'); if (l) l.innerHTML = `<div class="spin"></div>${esc(txt)}${pct != null ? `<div class="bar big"><i style="width:${pct}%"></i></div>` : ''}`; };
+async function ensureUploads(job, status) {
+  const ups = job.uploads = job.uploads || {}, todo = [];
+  for (const p of job.pairs) for (const k of ['b', 'a']) if (p[k]) { const f = await fp(p[k]); if (!ups[f] && !todo.some(t => t[1] === f)) todo.push([p[k], f, k]); }
+  let failed = 0, err = '';
+  for (let i = 0; i < todo.length; i++) {
+    status(`Caricamento foto ${i + 1} di ${todo.length}...`, Math.round(i / todo.length * 100));
+    try { const r = await cloudUpload(todo[i][0], { name: `${todo[i][2] === 'b' ? 'prima' : 'dopo'}-${i + 1}.jpg`, folder: folderFor(job.client, job.date), tags: 'registro-pulizie' }); ups[todo[i][1]] = r.secure_url; }
+    catch (e) { failed = todo.length - i; err = e.message; break; }
+  }
+  if (todo.length) { const rec = await getRec('jobs', job.id); if (rec) { rec.uploads = ups; await putRec('jobs', rec); } }
+  return { failed, total: todo.length, err };
+}
+const vidsHtml = () => (S.draft.videos || []).map((v, i) => `<div class="vid"><div style="flex:1;min-width:0"><b class="nm" style="font-size:14px">${esc(v.name)}</b>
+  <div class="meta" style="margin:0">${mb(v.size || 0)} • ${v.err ? `<span style="color:var(--dg)">${esc(v.err)}</span>` : v.url ? '<span style="color:#1F6B3A">Caricato ✓</span>' : 'Caricamento ' + (v.pct || 0) + '%'}</div>
+  ${!v.url && !v.err ? `<div class="bar"><i style="width:${v.pct || 0}%"></i></div>` : ''}</div>
+  <button class="xbtn" data-act="rmvideo" data-i="${i}" aria-label="Rimuovi">✕</button></div>`).join('');
+const redrawVids = () => { const el = $('#vids'); if (el) el.innerHTML = vidsHtml(); };
+async function addVideos(files) {
+  for (const f of files) {
+    if (f.size > 100 * 1048576) { toast(`“${f.name}” supera i 100 MB: accorcialo o riducine la qualità`); continue; }
+    const v = { id: uid(), name: f.name || 'video', size: f.size, pct: 0, url: '', err: '' }; S.draft.videos.push(v); redrawVids();
+    try { const r = await cloudUpload(f, { name: f.name, folder: folderFor(S.draft.client || 'lavoro', S.draft.date), tags: 'registro-pulizie', onProgress: pc => { v.pct = pc; redrawVids(); } }); v.url = r.secure_url; v.pct = 100; }
+    catch (e) { v.err = e.message; }
+    redrawVids();
+  }
+}
+VIEWS.cloud = () => {
+  const c = getCfg();
+  return topbar('Link online') + `<div class="wrap">
+    <div class="hint">Con i link online le aziende possono <b>vedere e scaricare</b> foto e video direttamente dal PDF. I file vengono caricati su <b>Cloudinary</b> (servizio gratuito).</div>
+    <div class="card"><h2>Collegamento Cloudinary</h2>
+      <label class="f">Cloud name</label><input class="in" data-cl="cloud" value="${esc(c.cloud)}" placeholder="es: dxyz123abc" autocapitalize="off" autocomplete="off" spellcheck="false">
+      <label class="f">Upload preset (unsigned)</label><input class="in" data-cl="preset" value="${esc(c.preset)}" placeholder="es: pulizie_app" autocapitalize="off" autocomplete="off" spellcheck="false">
+      <button class="btn sec" style="margin-top:12px" data-act="cltest">Verifica collegamento</button><div id="cl-res" class="meta"></div></div>
+    <div class="card"><h2>Come configurarlo (5 minuti)</h2><ol class="steps">
+      <li>Vai su <b>cloudinary.com</b> e crea un account gratuito.</li>
+      <li>Nella <b>Dashboard</b> copia il <b>Cloud name</b>.</li>
+      <li>Apri <b>Settings → Upload → Upload presets</b> e tocca <b>Add upload preset</b>.</li>
+      <li>Imposta <b>Signing mode: Unsigned</b>, salva e copia il <b>nome del preset</b>.</li>
+      <li>Incolla qui sopra i due valori e tocca <b>Verifica collegamento</b>.</li></ol></div>
+    <div class="note">Piano gratuito: foto fino a 10 MB (le tue vengono ridotte in automatico), video fino a 100 MB, 25 GB al mese tra spazio e traffico. I link sono pubblici ma impossibili da indovinare: condividili solo con l’azienda.</div></div>`;
+};
+
+/* ====== Anteprima PDF ====== */
+function closeModal() { S.mUrls.forEach(u => URL.revokeObjectURL(u)); S.mUrls = []; $('#modal').innerHTML = ''; }
+const safeName = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[\\/:*?"<>|]+/g, ' ').trim().replace(/\s+/g, '-');
+async function openPreview(id) {
+  const job = normJob(await getRec('jobs', id));
+  $('#modal').innerHTML = `<div class="modal"><div class="load"><div class="spin"></div>Preparazione del rapporto...</div></div>`;
+  history.pushState({ v: 'modal' }, '');
+  try {
+    const links = useLinks();
+    if (links) {
+      const r = await ensureUploads(job, setLoad);
+      const zr = r.failed ? { failed: 0 } : await ensureZips(job, setLoad);
+      if (zr.failed) toast('ZIP non creato (' + zr.err + '): il PDF avrà solo i link singoli');
+      if (r.total || !zr.failed) { await load(); S.job = S.jobs.find(j => j.id === id) || S.job; }
+      if (r.failed && !confirm(`Non è stato possibile caricare ${r.failed} foto online (${r.err}).\nCreare il PDF senza link per queste foto?`)) { history.back(); return; }
+    }
+    const { jpegs, pdf } = await makePdf(job, { links });
+    const urls = jpegs.map(p => URL.createObjectURL(p.blob)); S.mUrls = urls;
+    S.pdf = { jobId: job.id, blob: pdf, name: `Rapporto-${safeName(job.client)}-${job.date}.pdf`, alt: `Rapporto-${job.client.replace(/[^A-Za-z0-9]+/g, '') || 'x'}-${pad(job.no || job.id, 4)}-${job.date}.pdf`, job };
+    pdfModal(urls, 'Anteprima rapporto');
+  } catch (e) {
+    console.error(e); closeModal(); toast('Problema nella creazione del rapporto, riprova');
+  }
+}
+function pdfModal(urls, title) {
+  $('#modal').innerHTML = `<div class="modal">
+      <div class="mh"><span>${title}</span><button class="icon-btn" data-act="closem" aria-label="Chiudi">${ic('x')}</button></div>
+      <div class="mb">${urls.map(u => `<img src="${u}" alt="">`).join('')}</div>
+      <div class="mf"><button class="btn" data-act="share">${ic('send')} Invia (WhatsApp)</button><button class="btn sec" style="width:auto;padding:15px 18px" data-act="dl" aria-label="Scarica">${ic('dl')}</button></div></div>`;
+}
+async function ensureReceipts(ps, status) {
+  let failed = 0, err = '', n = 0;
+  for (const p of ps) {
+    if (!p.file || p.rurl) continue;
+    try { status('Caricamento ricevuta ' + (++n) + '...'); const r = await cloudUpload(p.file, { name: p.fname || 'ricevuta', folder: folderFor('operatori', p.date), tags: 'registro-pulizie' }); p.rurl = r.secure_url; const rec = await getRec('payments', p.id); if (rec) { rec.rurl = p.rurl; await putRec('payments', rec); } }
+    catch (e) { failed++; err = e.message; }
+  }
+  return { failed, err };
+}
+async function savePayment() {
+  const p = S.pd; if (!(p.amount > 0)) { toast('Inserisci l’importo'); return 0; }
+  const o = { ...p, uid: p.uid || uid() }; delete o.amount0; const id = await putRec('payments', o); await load();
+  const saved = S.payments.find(x => x.id === (o.id || id)); if (saved) S.pd = { ...saved, amount0: saved.amount };
+  return (saved || {}).id || 0;
+}
+async function openPaymentPdf(pid) {
+  const pm = S.payments.find(x => x.id === pid), w = pm && workerOf(pm.wid); if (!pm || !w) return;
+  $('#modal').innerHTML = `<div class="modal"><div class="load"><div class="spin"></div>Preparazione della ricevuta...</div></div>`;
+  history.pushState({ v: 'modal' }, '');
+  try {
+    const links = useLinks();
+    if (links && pm.file) { const r = await ensureReceipts([pm], setLoad); if (r.failed) toast('Ricevuta non caricata (' + r.err + '): nel PDF sarà senza link'); }
+    const { jpegs, pdf } = await makePaymentPdf(w, pm, { links });
+    const urls = jpegs.map(q => URL.createObjectURL(q.blob)); S.mUrls = urls;
+    S.pdf = { blob: pdf, name: `Ricevuta-${safeName(w.name)}-${pm.date}.pdf`, alt: `Ricevuta-${w.name.replace(/[^A-Za-z0-9]+/g, '') || 'operatore'}-${pm.date}.pdf` };
+    pdfModal(urls, 'Anteprima ricevuta');
+  } catch (e) { console.error(e); closeModal(); toast('Problema nella creazione della ricevuta, riprova'); }
+}
+async function openWorkerPdf(wid) {
+  const w = workerOf(wid); if (!w) return;
+  $('#modal').innerHTML = `<div class="modal"><div class="load"><div class="spin"></div>Preparazione del riepilogo...</div></div>`;
+  history.pushState({ v: 'modal' }, '');
+  try {
+    const links = useLinks(), [from, to] = presetRange(S.wp), st = wStats(w.id, from, to);
+    if (links) { const r = await ensureReceipts(st.ps, setLoad); if (r.failed) toast('Ricevute non caricate (' + r.err + '): nel PDF risulteranno senza link'); }
+    const { jpegs, pdf } = await makeWorkerPdf(w, { links });
+    const urls = jpegs.map(p => URL.createObjectURL(p.blob)); S.mUrls = urls;
+    S.pdf = { blob: pdf, name: `Riepilogo-${safeName(w.name)}-${todayStr()}.pdf`, alt: `Riepilogo-${w.name.replace(/[^A-Za-z0-9]+/g, '') || 'operatore'}-${todayStr()}.pdf` };
+    pdfModal(urls, 'Anteprima riepilogo');
+  } catch (e) { console.error(e); closeModal(); toast('Problema nella creazione del riepilogo, riprova'); }
+}
+const dlName = () => /^[\x20-\x7E]+$/.test(S.pdf.name) ? S.pdf.name : S.pdf.alt;
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function markSent() {
+  const j = S.pdf && S.pdf.jobId && S.jobs.find(x => x.id === S.pdf.jobId);
+  if (j && (j.status === 'done' || j.status === 'progress')) { const rec = await getRec('jobs', j.id); rec.status = 'sent'; await putRec('jobs', rec); await load(); if (S.job && S.job.id === j.id) S.job = S.jobs.find(x => x.id === j.id); }
+}
+async function sharePdf() {
+  const { blob, name } = S.pdf;
+  const file = new File([blob], name, { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); await markSent(); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  download(blob, dlName()); await markSent(); toast('File scaricato — invialo da WhatsApp come allegato');
+}
+async function shareText(text) {
+  if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+}
+function workerSummary(w) {
+  const [from, to] = presetRange(S.wp), st = wStats(w.id, from, to), bal = wBalance(w.id);
+  const lab = S.wp === 'month' ? 'questo mese' : S.wp === 'lastmonth' ? 'mese scorso' : 'tutto il periodo';
+  let t = `Riepilogo ore — ${w.name}\nPeriodo: ${lab}\n\n`;
+  st.es.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(e => { t += `${fmtD(e.date)} • ${[e.client, e.place].filter(Boolean).join(' – ') || '—'} • ${nf(e.hours)} h × ${eur(e.rate)} = ${eur(e.hours * e.rate)}\n`; });
+  t += `\nOre totali: ${nf(st.hours)}\nMaturato: ${eur(st.earned)}\nPagato: ${eur(st.paid)}\n`;
+  if (st.ps.length) { t += '\nPagamenti:\n'; st.ps.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(p => { t += `${fmtD(p.date)} • ${eur(p.amount)}${p.note ? ' (' + p.note + ')' : ''}\n`; }); }
+  t += `\n${bal >= 0 ? 'Saldo da pagare' : 'Anticipo già dato'} (totale): ${eur(Math.abs(bal))}`;
+  return t;
+}
+
+/* ====== Eventi ====== */
+const newJobDraft = () => ({ status: 'done', due: '', received: 0, expenses: [], siteUid: '', time: '', showHours: true, flat: false, serviceOther: '', client: S.f.company !== 'all' ? S.f.company : '', date: todayStr(), location: '', service: SERVICES[0], workers: 2, hours: 4, notes: '', pairs: [], rate: 0, crew: [], videos: [], uploads: {} });
+function applyCompanyRate() {
+  const d = S.draft, c = compOf(d.client);
+  if (c && !d.flatTouched && !d.id) d.flat = c.basis === 'flat';
+  if (c && c.rate > 0 && !d.rateTouched) d.rate = c.rate;
+  const pb = $('#f-pricebox'); if (pb) pb.innerHTML = priceHtml();
+  updateSums();
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-act]'); if (!t || t.disabled) return;
+  const a = t.dataset.act, d = t.dataset;
+  try {
+    if (a === 'tab') go(d.v, {}, 'root');
+    else if (a === 'back') goBack();
+    else if (a === 'new') go('form', { draft: newJobDraft() });
+    else if (a === 'settings') go('settings', { cfgDraft: null });
+    else if (a === 'preset') { const [f, to] = presetRange(d.k); S.f.from = f; S.f.to = to; { const df = $('[data-fd=from]'), dt = $('[data-fd=to]'); if (df) df.value = f; if (dt) dt.value = to; } redrawHome(); }
+    else if (a === 'ftoggle') { S.fOpen = !S.fOpen; render(); }
+    else if (a === 'cfilter') { S.f.company = d.v; redrawHome(); }
+    else if (a === 'resetf') { S.f = { q: '', n: '', st: 'all', from: '', to: '', company: 'all' }; render(); }
+    else if (a === 'open') go('detail', { job: S.jobs.find(j => j.id == d.id) });
+    else if (a === 'fst') { S.f.st = d.v; render(); }
+    else if (a === 'goagenda') go('agenda', { ag: weekStart(todayStr()) });
+    else if (a === 'goincassi') go('incassi');
+    else if (a === 'goreport') go('report', { rp: { m: todayStr().slice(0, 7), c: 'all' } });
+    else if (a === 'gosites') go('sites', { sq: '' });
+    else if (a === 'newsite') go('site', { sd: { name: '', address: '', manager: '', phone: '', apts: 0, bagDays: [], access: '', client: '', note: '' } });
+    else if (a === 'site') go('site', { sd: { ...S.sites.find(x => x.id == d.id) } });
+    else if (a === 'savesite') await saveSite();
+    else if (a === 'delsite') { if (confirm('Eliminare questo condominio? I lavori collegati restano.')) { await delRec('sites', S.sd.id); await load(); toast('Eliminato'); goBack(); } }
+    else if (a === 'bagday') { const b = S.sd.bagDays = S.sd.bagDays || [], v = +d.v, i = b.indexOf(v); i < 0 ? b.push(v) : b.splice(i, 1); $('#bagd').innerHTML = bagChips(S.sd); }
+    else if (a === 'sitejob') { const x = S.sd; go('form', { draft: { ...newJobDraft(), siteUid: x.uid, location: x.address || x.name, client: x.client || '', service: 'Pulizia scale condominiali' } }); if (x.client) applyCompanyRate(); }
+    else if (a === 'agprev') { S.ag = addDays(S.ag, -7); render(); }
+    else if (a === 'agnext') { S.ag = addDays(S.ag, 7); render(); }
+    else if (a === 'agtoday') { S.ag = weekStart(todayStr()); render(); }
+    else if (a === 'newappt') go('form', { draft: { ...newJobDraft(), status: 'agreed', date: d.d } });
+    else if (a === 'sharedday') { const t = dayPlanText(d.d).replace(/\\n/g, '\n'); try { if (navigator.share) await navigator.share({ text: t }); else window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank'); } catch (e) { } }
+    else if (a === 'setstatus' || a === 'markpaid') await setStatus(S.job.id, a === 'markpaid' ? 'paid' : d.v);
+    else if (a === 'addexp') { S.draft.expenses.push({ id: uid(), label: '', amount: 0 }); redrawExp(); }
+    else if (a === 'rmexp') { S.draft.expenses.splice(+d.i, 1); redrawExp(); }
+    else if (a === 'setflat') { S.draft.flat = d.v === '1'; S.draft.flatTouched = true; const pb = $('#f-pricebox'); if (pb) pb.innerHTML = priceHtml(); updateSums(); }
+    else if (a === 'swhours') { S.draft.showHours = S.draft.showHours === false; $('#hrs-sw').classList.toggle('on', S.draft.showHours); $('#hrs-meta').textContent = S.draft.showHours ? 'Visibili nel rapporto' : 'Nascosti: il cliente non vede operatori e ore'; }
+    else if (a === 'hourstoggle') { const rec = await getRec('jobs', S.job.id); rec.showHours = rec.showHours === false; await putRec('jobs', rec); await load(); S.job = S.jobs.find(j => j.id === rec.id) || S.job; render(); toast(rec.showHours ? 'Operatori e ore visibili nel PDF' : 'Operatori e ore nascosti nel PDF'); }
+    else if (a === 'edit') go('form', { draft: { ...S.job, rateTouched: true, flat: S.job.basis === 'flat', flatTouched: true, expenses: S.job.expenses.map(x => ({ ...x })), service: SERVICES.includes(S.job.service) ? S.job.service : 'Altro', serviceOther: SERVICES.includes(S.job.service) ? '' : S.job.service, pairs: S.job.pairs.map(p => ({ b: p.b, a: p.a })), crew: S.job.crew.map(c => ({ ...c })), videos: S.job.videos.map(v => ({ ...v })), uploads: { ...S.job.uploads } } });
+    else if (a === 'pickclient') { S.draft.client = d.v; $('#f-client').value = d.v; applyCompanyRate(); }
+    else if (a === 'step') {
+      const f = d.f, dl = parseFloat(d.d), min = f === 'workers' ? 1 : 0.5;
+      S.draft[f] = Math.max(min, Math.round(((parseFloat(S.draft[f]) || 0) + dl) * 2) / 2);
+      if (f === 'workers') S.draft[f] = Math.round(S.draft[f]);
+      $('#f-' + f).value = S.draft[f];
+      if (f === 'hours') { S.draft.crew.forEach(c => { if (!c.ht) c.hours = S.draft.hours; }); redrawCrew(); } else updateSums();
+    }
+    else if (a === 'addcrew') { S.draft.crew.push({ wid: '', hours: S.draft.hours, rate: 0 }); redrawCrew(); }
+    else if (a === 'rmcrew') { S.draft.crew.splice(+d.i, 1); redrawCrew(); }
+    else if (a === 'quickworker') go('wform', { wd: { name: '', rate: 0, phone: '', note: '' } });
+    else if (a === 'mv') {
+      const P = S.draft.pairs, i = +d.i, j = i + (+d.d);
+      if (j >= 0 && j < P.length) { const tmp = P[i][d.k]; P[i][d.k] = P[j][d.k]; P[j][d.k] = tmp; redrawPairs(); }
+    }
+    else if (a === 'rmslot') { S.draft.pairs[+d.i][d.k] = null; redrawPairs(); }
+    else if (a === 'rmpair') { S.draft.pairs.splice(+d.i, 1); redrawPairs(); }
+    else if (a === 'addpair') { S.draft.pairs.push({ b: null, a: null }); redrawPairs(); }
+    else if (a === 'save') await saveJob();
+    else if (a === 'zoom') { const lb = document.createElement('div'); lb.className = 'lb'; lb.innerHTML = `<img src="${d.src}" alt="">`; lb.onclick = () => lb.remove(); document.body.appendChild(lb); }
+    else if (a === 'pdf') await openPreview(+d.id);
+    else if (a === 'closem') { if (history.state && history.state.v === 'modal') history.back(); else closeModal(); }
+    else if (a === 'share') await sharePdf();
+    else if (a === 'dl') download(S.pdf.blob, dlName());
+    else if (a === 'del') {
+      if (confirm('Vuoi davvero eliminare questo lavoro? Verranno eliminate anche le ore degli operatori collegate.')) {
+        for (const en of S.entries.filter(x => x.jobId === +d.id)) await delRec('entries', en.id);
+        await delRec('jobs', +d.id); await load(); toast('Eliminato'); goBack();
+      }
+    }
+    else if (a === 'savecfg') { setCfg(S.cfgDraft); S.cfgDraft = null; toast('Salvato'); if (S.stack.length) goBack(); else go('home', {}, 'root'); }
+    else if (a === 'rmlogo') { S.cfgDraft.logo = ''; render(); }
+    /* aziende */
+    else if (a === 'newcompany') go('company', { cd: { name: '', rate: 0, basis: 'worker', note: '' } });
+    else if (a === 'company') { const c = S.companies.find(x => x.id == d.id); go('company', { cd: { ...c, oldName: c.name } }); }
+    else if (a === 'savecomp') await saveCompany();
+    else if (a === 'delcomp') {
+      if (S.jobs.some(j => j.client === S.cd.oldName)) return toast('Questa azienda ha dei lavori registrati: non si può eliminare');
+      if (confirm('Eliminare questa azienda?')) { await delRec('companies', S.cd.id); await load(); goBack(); }
+    }
+    else if (a === 'compjobs') { S.f = { q: '', n: '', st: 'all', from: '', to: '', company: S.cd.oldName }; go('home', {}, 'root'); }
+    /* operatori */
+    else if (a === 'newworker') go('wform', { wd: { name: '', rate: 0, phone: '', note: '' } });
+    else if (a === 'worker') go('worker', { wid: +d.id, wp: 'all' });
+    else if (a === 'editworker') go('wform', { wd: { ...workerOf(S.wid) } });
+    else if (a === 'saveworker') await saveWorker();
+    else if (a === 'delworker') {
+      if (confirm('Eliminare questo operatore con tutte le sue ore e i suoi pagamenti?')) {
+        const id = S.wd.id;
+        for (const x of S.entries.filter(x => x.wid === id)) await delRec('entries', x.id);
+        for (const x of S.payments.filter(x => x.wid === id)) await delRec('payments', x.id);
+        await delRec('workers', id); await load(); go('workers', {}, 'root');
+      }
+    }
+    else if (a === 'wperiod') { S.wp = d.k; render(); }
+    else if (a === 'wsummary') await openWorkerPdf(S.wid);
+    else if (a === 'openreceipt') { if (S.pd.file) { const u = URL.createObjectURL(S.pd.file); window.open(u, '_blank'); setTimeout(() => URL.revokeObjectURL(u), 60000); } }
+    else if (a === 'rmreceipt') { S.pd.file = null; S.pd.fname = ''; S.pd.rurl = ''; render(); }
+    else if (a === 'newentry') { const w = workerOf(S.wid); go('eform', { ed: { wid: S.wid, date: todayStr(), hours: 0, rate: w.rate || 0, client: '', place: '', note: '' } }); }
+    else if (a === 'editentry') {
+      const en = S.entries.find(x => x.id == d.id);
+      if (en.jobId) { const j = S.jobs.find(x => x.id === en.jobId); if (j) return go('detail', { job: j }); }
+      go('eform', { ed: { ...en } });
+    }
+    else if (a === 'saveentry') {
+      const en = S.ed; if (!(en.hours > 0)) return toast('Inserisci le ore lavorate');
+      const o = { ...en, uid: en.uid || uid() }; await putRec('entries', o); await load(); toast('Salvato ✓'); goBack();
+    }
+    else if (a === 'delentry') { if (confirm('Eliminare queste ore?')) { await delRec('entries', S.ed.id); await load(); goBack(); } }
+    else if (a === 'newpay') go('pform', { pd: { wid: S.wid, date: todayStr(), amount: 0, note: '' } });
+    else if (a === 'editpay') { const p = S.payments.find(x => x.id == d.id); go('pform', { pd: { ...p, amount0: p.amount } }); }
+    else if (a === 'payall') { S.pd.amount = num(d.v); $('#p-amount').value = S.pd.amount; }
+    else if (a === 'savepay') { if (await savePayment()) { toast('Pagamento salvato ✓'); goBack(); } }
+    else if (a === 'savepaysend') { const id = await savePayment(); if (id) await openPaymentPdf(id); }
+    else if (a === 'delpay') { if (confirm('Eliminare questo pagamento?')) { await delRec('payments', S.pd.id); await load(); goBack(); } }
+    /* link online */
+    else if (a === 'gocloud') go('cloud');
+    else if (a === 'linkstoggle') { lsSet('cl_uselinks', lsGet('cl_uselinks', '1') === '1' ? '0' : '1'); render(); }
+    else if (a === 'rmvideo') { S.draft.videos.splice(+d.i, 1); redrawVids(); }
+    else if (a === 'cltest') {
+      const r = $('#cl-res'); r.textContent = 'Verifica in corso...';
+      const c = document.createElement('canvas'); c.width = c.height = 8; c.getContext('2d').fillRect(0, 0, 8, 8);
+      try { const b = await new Promise(rs => c.toBlob(rs, 'image/png')); const j = await cloudUpload(b, { name: 'test.png', folder: 'test', tags: 'test' }); r.innerHTML = '<span style="color:#1F6B3A"><b>Collegamento OK ✓</b></span>'; toast('Collegamento OK ✓'); }
+      catch (e) { r.innerHTML = `<span style="color:var(--dg)"><b>Non funziona:</b> ${esc(e.message)}</span>`; }
+    }
+    /* backup */
+    else if (a === 'backup') await openBackup();
+    else if (a === 'bkshare') await shareBackup();
+    else if (a === 'bkdl') { download(S.bk.blob, S.bk.name); lsSet('cl_lastbackup', Date.now()); toast('Backup scaricato ✓'); }
+  } catch (err) { console.error(err); toast('Errore: ' + (err && err.message || err)); }
+});
+
+document.addEventListener('input', e => {
+  const el = e.target, ds = el.dataset;
+  if (ds.cl !== undefined) { const c = getCfg(); c[ds.cl] = el.value.trim(); setCfg(c); return; }
+  if (ds.sq !== undefined) { S.sq = el.value; const l = $('#slist'); if (l) l.innerHTML = sitesList(S.sites.filter(x => !lc(S.sq) || lc(x.name + ' ' + x.address + ' ' + x.manager).includes(lc(S.sq)))); return; }
+  if (ds.fn !== undefined) { S.f.n = el.value; redrawHome(); return; }
+  if (ds.fq !== undefined) { S.f.q = el.value; redrawHome(); return; }
+  if (ds.fd) { S.f[ds.fd] = el.value; redrawHome(); return; }
+  if (ds.f && S.draft) {
+    const f = ds.f, v = el.value, numeric = ['workers', 'hours', 'rate'].includes(f);
+    S.draft[f] = numeric ? (parseFloat(v) || 0) : v;
+    if (f === 'service') { const so = $('#svc-other'); if (so) so.hidden = v !== 'Altro'; }
+    if (f === 'rate') S.draft.rateTouched = true;
+    if (f === 'siteUid') { const x = siteOf(v); if (x) { const d = S.draft; d.location = x.address || x.name; if (x.client) { d.client = x.client; d.rateTouched = false; } if (!d.id && d.service === SERVICES[0]) d.service = 'Pulizia scale condominiali'; const y = scrollY; render(); scrollTo(0, y); if (x.client) applyCompanyRate(); } return; }
+    if (f === 'hours') { S.draft.crew.forEach(c => { if (!c.ht) c.hours = S.draft.hours; }); redrawCrew(); }
+    else if (numeric) updateSums();
+    return;
+  }
+  if (ds.exp && S.draft) {
+    const [i, k] = ds.exp.split(':'), x = S.draft.expenses[+i]; if (!x) return;
+    x[k] = k === 'amount' ? (parseFloat(el.value) || 0) : el.value; updateSums(); return;
+  }
+  if (ds.crew && S.draft) {
+    const [i, k] = ds.crew.split(':'), c = S.draft.crew[+i]; if (!c || k === 'wid') return;
+    c[k] = parseFloat(el.value) || 0; if (k === 'hours') c.ht = true;
+    const tot = el.closest('.crew').querySelector('.ctot b'); if (tot) tot.textContent = eur(c.hours * c.rate); updateSums(); return;
+  }
+  if (ds.o && S[ds.o]) {
+    S[ds.o][ds.k] = ds.t === 'n' ? (parseFloat(el.value) || 0) : el.value;
+    if (ds.sum === 'ed') { const t = $('#e-total'); if (t) t.innerHTML = entryTotal(); }
+  }
+  if (ds.c && S.cfgDraft) S.cfgDraft[ds.c] = el.value;
+});
+
+async function addBulk(k, files) {
+  toast('Preparazione foto...');
+  const P = S.draft.pairs;
+  for (const f of files) {
+    let blob; try { blob = await resizeBlob(f, 1800, 0.86); } catch { toast('Foto non supportata'); continue; }
+    let idx = P.findIndex(p => !p[k]);
+    if (idx < 0) { P.push({ b: null, a: null }); idx = P.length - 1; }
+    P[idx][k] = blob;
+  }
+  redrawPairs();
+}
+document.addEventListener('change', async e => {
+  const el = e.target, ds = el.dataset;
+  try {
+    if (ds.rp) { S.rp[ds.rp] = el.value; render(); return; }
+    if (el.matches('[data-jrec],[data-jdue]') && S.job) {
+      const rec = await getRec('jobs', S.job.id); normJob(rec);
+      if (el.matches('[data-jrec]')) { rec.received = Math.max(0, num(el.value)); if (revenue(rec) > 0 && rec.received >= revenue(rec)) rec.status = 'paid'; else if (rec.status === 'paid') rec.status = 'sent'; }
+      else rec.due = el.value;
+      await putRec('jobs', rec); await load(); S.job = S.jobs.find(j => j.id === rec.id) || S.job; render();
+    }
+    else if (ds.chg === 'client') { S.draft.client = el.value; applyCompanyRate(); }
+    else if (ds.crew && S.draft) {
+      const [i, k] = ds.crew.split(':'), c = S.draft.crew[+i];
+      if (k === 'wid') { c.wid = +el.value || ''; const w = workerOf(c.wid); if (w && w.rate > 0) c.rate = w.rate; redrawCrew(); }
+    }
+    else if (ds.o && S[ds.o] && el.tagName === 'SELECT') { S[ds.o][ds.k] = el.value; }
+    else if (el.matches('input[data-receipt]') && el.files.length) {
+      const f = el.files[0]; el.value = '';
+      if (f.size > 15 * 1048576) return toast('File troppo grande (max 15 MB)');
+      S.pd.file = f.type.startsWith('image/') ? await resizeBlob(f, 1800, 0.85) : f; S.pd.fname = f.name || 'ricevuta'; S.pd.rurl = ''; render(); toast('Ricevuta allegata ✓');
+    }
+    else if (el.matches('input[data-video]') && el.files.length) { const fs = [...el.files]; el.value = ''; await addVideos(fs); }
+    else if (el.matches('input[data-bulk]') && el.files.length) {
+      const fs = [...el.files].sort((p, q) => (p.lastModified - q.lastModified) || p.name.localeCompare(q.name, undefined, { numeric: true })), k = ds.bulk; el.value = ''; await addBulk(k, fs);
+    }
+    else if (el.matches('input[data-slot]') && el.files[0]) {
+      const [k, i] = ds.slot.split(':'), f = el.files[0]; el.value = '';
+      S.draft.pairs[+i][k] = await resizeBlob(f, 1800, 0.86); redrawPairs();
+    }
+    else if (el.matches('input[data-logo]') && el.files[0]) {
+      const b = await resizeBlob(el.files[0], 320, 0.9, 'image/png');
+      S.cfgDraft.logo = await blobToDataURL(b); render();
+    }
+    else if (el.matches('input[data-restore]') && el.files[0]) {
+      const f = el.files[0]; el.value = '';
+      if (!confirm('Unire i dati del backup “' + f.name + '” a quelli presenti?')) return;
+      toast('Ripristino in corso...');
+      const c = await restoreBackup(f); await load(); render();
+      toast(`Ripristinati: ${c.jobs} lavori, ${c.workers} operatori, ${c.entries} ore, ${c.payments} pagamenti`);
+    }
+  } catch (err) { console.error(err); toast('Errore: ' + (err && err.message || err)); }
+});
+
+/* --- salvataggi --- */
+async function saveCompany() {
+  const c = S.cd; c.name = (c.name || '').trim();
+  if (!c.name) return toast('Scrivi il nome dell’azienda');
+  const dup = S.companies.find(x => lc(x.name) === lc(c.name) && x.id !== c.id);
+  if (dup) return toast('Esiste già un’azienda con questo nome');
+  const prev = c.id ? S.companies.find(x => x.id === c.id) : null;
+  const o = { ...c, uid: c.uid || uid(), rate: c.rate || 0 }; delete o.oldName;
+  await putRec('companies', o);
+  if (prev) {
+    const renamed = prev.name !== c.name, rateChanged = (prev.rate || 0) !== o.rate || prev.basis !== o.basis;
+    const mine = S.jobs.filter(j => j.client === prev.name);
+    const applyRate = rateChanged && mine.length && confirm('Vuoi applicare la nuova tariffa anche ai ' + mine.length + ' lavori già registrati per questa azienda?');
+    if (renamed || applyRate) for (const j of mine) {
+      const raw0 = await getRec('jobs', j.id);
+      if (renamed) raw0.client = c.name;
+      if (applyRate) { raw0.rate = o.rate; raw0.basis = o.basis; }
+      await putRec('jobs', raw0);
+    }
+    if (renamed) for (const en of S.entries.filter(x => x.client === prev.name)) { en.client = c.name; await putRec('entries', en); }
+  }
+  await load(); toast('Salvato ✓'); goBack();
+}
+async function saveWorker() {
+  const w = S.wd; w.name = (w.name || '').trim();
+  if (!w.name) return toast('Scrivi il nome dell’operatore');
+  const o = { ...w, uid: w.uid || uid(), rate: w.rate || 0 };
+  const id = await putRec('workers', o); await load();
+  toast('Salvato ✓');
+  if (!w.id && S.stack[S.stack.length - 1] === 'form' && S.draft) { const nw = S.workers.find(x => x.id === id); S.draft.crew.push({ wid: id, hours: S.draft.hours, rate: nw ? nw.rate : 0 }); if (S.draft.crew.length) S.draft.workers = S.draft.crew.length; }
+  goBack();
+}
+async function setStatus(id, st) {
+  const rec = await getRec('jobs', id); if (!rec) return; normJob(rec);
+  rec.status = st; if (st === 'paid' && revenue(rec) > 0) rec.received = revenue(rec);
+  await putRec('jobs', rec); await syncEntries(rec); await load(); S.job = S.jobs.find(j => j.id === id) || S.job; render();
+  toast('Stato: ' + STATUS[st]);
+}
+async function syncEntries(job) {
+  for (const en of (await raw('entries')).filter(x => x.jobId === job.id)) await delRec('entries', en.id);
+  if (isPlanned(job)) return;
+  for (const c of job.crew) await putRec('entries', { uid: uid(), wid: c.wid, date: job.date, hours: c.hours, rate: c.rate, place: job.location, client: job.client, jobId: job.id, note: '' });
+}
+async function saveJob() {
+  const d = S.draft;
+  d.client = (d.client || '').trim();
+  if (!d.client) return toast('Scrivi prima il nome dell’azienda');
+  if (!(d.workers >= 1)) return toast('Gli operatori devono essere almeno 1');
+  if (!(d.hours > 0)) return toast('Inserisci le ore di lavoro');
+  if ((d.videos || []).some(v => !v.url && !v.err)) return toast('Attendi la fine del caricamento dei video');
+  const crew = d.crew.filter(c => c.wid && c.hours > 0).map(c => ({ wid: c.wid, hours: c.hours, rate: c.rate || 0, ht: !!c.ht }));
+  const pairs = d.pairs.filter(p => p.b || p.a).map(p => ({ b: p.b || null, a: p.a || null }));
+  const first = (pairs.find(p => p.a) || {}).a || (pairs.find(p => p.b) || {}).b;
+  let comp = compOf(d.client);
+  if (!comp) { comp = { uid: uid(), name: d.client, rate: d.flat ? 0 : d.rate || 0, basis: 'worker', note: '' }; comp.id = await putRec('companies', comp); }
+  else if (!d.flat && !(comp.basis === 'flat') && !(comp.rate > 0) && d.rate > 0) { comp.rate = d.rate; await putRec('companies', comp); }
+  const old = d.id ? S.jobs.find(x => x.id === d.id) : null;
+  let no = old && old.no && lc(old.client) === lc(comp.name) ? old.no : 0;
+  if (!no) no = Math.max(0, ...S.jobs.filter(x => lc(x.client) === lc(comp.name) && x.id !== d.id).map(x => x.no || 0)) + 1;
+  const job = {
+    no, ...(d.id ? { id: d.id } : {}), uid: d.uid || uid(), client: comp.name, date: d.date || todayStr(), location: (d.location || '').trim(),
+    status: d.status || 'done', due: d.due || '', received: d.received || 0, time: d.time || '', siteUid: d.siteUid || '', expenses: (d.expenses || []).filter(x => (x.label || '').trim() || x.amount > 0).map(x => ({ id: x.id || uid(), label: (x.label || '').trim(), amount: x.amount || 0 })),
+    service: d.service === 'Altro' ? ((d.serviceOther || '').trim() || 'Altro') : d.service, showHours: d.showHours !== false, workers: Math.round(d.workers), hours: d.hours, notes: (d.notes || '').trim(),
+    rate: d.rate || 0, basis: jobBasis(d), crew,
+    videos: (d.videos || []).filter(v => v.url).map(v => ({ id: v.id, name: v.name, size: v.size, url: v.url })), uploads: d.uploads || {},
+    pairs, thumb: first ? await makeThumb(first) : '', created: d.created || Date.now()
+  };
+  const id = await putRec('jobs', job); job.id = d.id || id;
+  await syncEntries(job);
+  await load();
+  toast('Salvato ✓');
+  go('detail', { job: S.jobs.find(j => j.id === job.id) }, 'replace');
+}
+
+/* ====== Generatore PDF (senza librerie esterne) ====== */
+function buildPdf(pages) {
+  const enc = new TextEncoder(); const parts = []; let len = 0; const offs = [];
+  const add = d => { const u = typeof d === 'string' ? enc.encode(d) : d; parts.push(u); len += u.length; };
+  const obj = (n, fn) => { offs[n] = len; add(`${n} 0 obj\n`); fn(); add('\nendobj\n'); };
+  const pstr = s => String(s).replace(/[^\x20-\x7E]/g, '').replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  add('%PDF-1.4\n'); add(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+  let nid = 3;
+  const defs = pages.map(p => { const imgs = [p.bg, ...p.photos]; const ids = imgs.map(() => nid++); const ct = nid++; const an = (p.links || []).map(() => nid++); const pg = nid++; return { p, imgs, ids, ct, an, pg }; });
+  const total = nid - 1;
+  obj(1, () => add('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => add(`<< /Type /Pages /Count ${pages.length} /Kids [${defs.map(d => d.pg + ' 0 R').join(' ')}] >>`));
+  defs.forEach(d => {
+    d.imgs.forEach((im, k) => obj(d.ids[k], () => {
+      add(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.data.length} >>\nstream\n`);
+      add(im.data); add('\nendstream');
+    }));
+    let cs = 'q 595.28 0 0 841.89 0 0 cm /Im0 Do Q\n';
+    d.p.photos.forEach((ph, k) => { cs += `q ${ph.pw.toFixed(2)} 0 0 ${ph.ph.toFixed(2)} ${ph.px.toFixed(2)} ${ph.py.toFixed(2)} cm /Im${k + 1} Do Q\n`; });
+    obj(d.ct, () => add(`<< /Length ${cs.length} >>\nstream\n${cs}endstream`));
+    (d.p.links || []).forEach((l, k) => obj(d.an[k], () => add(`<< /Type /Annot /Subtype /Link /Rect [${l.x.toFixed(2)} ${l.y.toFixed(2)} ${(l.x + l.w).toFixed(2)} ${(l.y + l.h).toFixed(2)}] /Border [0 0 0] /A << ${l.page !== undefined ? `/S /GoTo /D [${defs[l.page].pg} 0 R /Fit]` : `/S /URI /URI (${pstr(l.url)})`} >> >>`)));
+    const xo = d.ids.map((id, k) => `/Im${k} ${id} 0 R`).join(' ');
+    obj(d.pg, () => add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << ${xo} >> >> /Contents ${d.ct} 0 R${d.an.length ? ` /Annots [${d.an.map(i => i + ' 0 R').join(' ')}]` : ''} >>`));
+  });
+  const xr = len; let x = `xref\n0 ${total + 1}\n0000000000 65535 f \n`;
+  for (let n = 1; n <= total; n++) x += String(offs[n]).padStart(10, '0') + ' 00000 n \n';
+  add(x + `trailer\n<< /Size ${total + 1} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+
+const PW = 1240, PH = 1754, M = 80, LIM = PH - 130;
+const C = { p: '#0F4C5C', pd: '#0A3641', b: '#F4ECDD', bd: '#E6D8BF', c: '#FBF7EF', s: '#C8A878', ink: '#1E2B2F', mu: '#6B7A7D' };
+const FONT = 'Cairo,"Segoe UI",Roboto,Helvetica,Arial,sans-serif';
+
+function rr(x, X, Y, w, h, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); }
+function T(x, t, X, Y, size, wt, col, al = 'left') { x.font = `${wt} ${size}px ${FONT}`; x.fillStyle = col; x.textAlign = al; x.textBaseline = 'middle'; x.direction = 'ltr'; x.fillText(t, X, Y); }
+function fit(x, t, maxW, size, wt) { while (size > 18) { x.font = `${wt} ${size}px ${FONT}`; if (x.measureText(t).width <= maxW) break; size -= 2; } return size; }
+function wrap(x, t, maxW, size, wt) {
+  x.font = `${wt} ${size}px ${FONT}`; x.direction = 'ltr'; const out = [];
+  String(t).split('\n').forEach(par => {
+    let line = ''; par.split(/\s+/).forEach(w => { const test = line ? line + ' ' + w : w; if (x.measureText(test).width > maxW && line) { out.push(line); line = w; } else line = test; });
+    out.push(line);
+  });
+  return out;
+}
+function contain(x, img, X, Y, w, h, pad = 0) { const s = Math.min((w - pad * 2) / img.width, (h - pad * 2) / img.height); const dw = img.width * s, dh = img.height * s; x.drawImage(img, X + (w - dw) / 2, Y + (h - dh) / 2, dw, dh); }
+async function loadFonts() {
+  const t = new Promise(r => setTimeout(r, 2000));
+  try { await Promise.race([Promise.all([400, 600, 700, 800].map(w => document.fonts.load(`${w} 30px Cairo`, 'Rapporto'))), t]); } catch { }
+}
+const blobImg = async b => { const u = URL.createObjectURL(b); try { return await loadImg(u); } finally { setTimeout(() => URL.revokeObjectURL(u), 3000); } };
+
+function infoCard(x, X, Y, w, h, label, val, dark) {
+  rr(x, X, Y, w, h, 22); x.fillStyle = dark ? C.p : C.b; x.fill();
+  T(x, label, X + 26, Y + 34, 22, '600', dark ? C.s : C.mu);
+  const sz = fit(x, val, w - 52, 34, '700'); T(x, val, X + 26, Y + 82, sz, '700', dark ? C.b : C.p);
+}
+
+function drawFirst(x, job, cfg, logoImg, hasLinks, dl, rects) {
+  x.fillStyle = C.p; x.fillRect(0, 0, PW, 330);
+  x.save(); x.globalAlpha = .08; x.fillStyle = C.b; x.beginPath(); x.arc(PW - 110, 30, 230, 0, 7); x.fill(); x.beginPath(); x.arc(30, 340, 170, 0, 7); x.fill(); x.restore();
+  x.fillStyle = C.s; x.fillRect(0, 330, PW, 8);
+  const lx = M, ly = 62, ls = 150;
+  if (logoImg) { rr(x, lx, ly, ls, ls, 30); x.fillStyle = C.c; x.fill(); x.save(); rr(x, lx, ly, ls, ls, 30); x.clip(); contain(x, logoImg, lx, ly, ls, ls, 14); x.restore(); }
+  else { x.beginPath(); x.arc(lx + 75, ly + 75, 75, 0, 7); x.fillStyle = C.b; x.fill(); T(x, [...bizName(cfg)][0].toUpperCase(), lx + 75, ly + 80, 84, '800', C.p, 'center'); }
+  const tx = lx + ls + 40, nw = PW - M - tx, name = bizName(cfg);
+  T(x, name, tx, 112, fit(x, name, nw, 62, '800'), '800', C.b);
+  const tag = cfg.tagline + (cfg.phone ? '  •  ' + cfg.phone : '');
+  T(x, tag, tx, 172, fit(x, tag, nw, 28, '600'), '600', C.s);
+  T(x, 'Rapporto di intervento di pulizia', M, 265, fit(x, 'Rapporto di intervento di pulizia', PW - 2 * M - 230, 46, '700'), '700', '#FFFFFF');
+  T(x, 'N. ' + pad(job.no || job.id, 4), PW - M, 265, 28, '600', C.s, 'right');
+
+  let y = 385;
+  rr(x, M, y, PW - 2 * M, 130, 24); x.fillStyle = C.b; x.fill();
+  rr(x, M + 14, y + 22, 8, 86, 4); x.fillStyle = C.p; x.fill();
+  T(x, 'Lavoro eseguito per', M + 42, y + 36, 22, '600', C.mu);
+  T(x, job.client, M + 42, y + 86, fit(x, job.client, PW - 2 * M - 90, 44, '800'), '800', C.p);
+  y += 160;
+  const cw = (PW - 2 * M - 30) / 2, ch = 118;
+  if (job.showHours === false) {
+    infoCard(x, M, y, cw, ch, 'Data', fmtDate(job.date)); infoCard(x, M + cw + 30, y, cw, ch, 'Servizio', job.service);
+    infoCard(x, M, y + ch + 26, PW - 2 * M, ch, 'Luogo', job.location || '—'); y += 2 * (ch + 26);
+  } else {
+    const items = [['Data', fmtDate(job.date)], ['Luogo', job.location || '—'], ['Servizio', job.service], ['Operatori', wTxt(job.workers)], ['Ore', hTxt(job.hours)], ['Totale ore di lavoro', nf(job.workers * job.hours) + ' ore di lavoro', true]];
+    items.forEach((it, i) => infoCard(x, M + (i % 2) * (cw + 30), y + Math.floor(i / 2) * (ch + 26), cw, ch, it[0], it[1], it[2]));
+    y += 3 * (ch + 26);
+  }
+  if (job.notes) {
+    const lines = wrap(x, job.notes, PW - 2 * M - 60, 28, '400').slice(0, 6), bh = 76 + lines.length * 42;
+    rr(x, M, y, PW - 2 * M, bh, 22); x.fillStyle = '#fff'; x.fill(); x.lineWidth = 2; x.strokeStyle = C.bd; x.stroke();
+    T(x, 'Note', M + 30, y + 36, 24, '700', C.p);
+    lines.forEach((l, i) => T(x, l, M + 30, y + 84 + i * 42, 28, '400', C.ink));
+    y += bh + 26;
+  }
+  const tiles = [];
+  if (dl && dl.b) tiles.push({ t: 'Tutte le foto PRIMA', s: dl.b.n + (dl.b.n === 1 ? ' foto • ZIP' : ' foto • un solo ZIP'), url: dl.b.url, dl: true, f: 'p' });
+  if (dl && dl.a) tiles.push({ t: 'Tutte le foto DOPO', s: dl.a.n + (dl.a.n === 1 ? ' foto • ZIP' : ' foto • un solo ZIP'), url: dl.a.url, dl: true, f: 'p' });
+  if (dl && dl.v) tiles.push(dl.v.n === 1 ? { t: 'Scarica il video', s: '1 video • download diretto', url: dl.v.url, dl: true, f: 'g' } : { t: 'Tutti i video (' + dl.v.n + ')', s: 'Vai alla pagina dei video', page: dl.v.page, f: 'g' });
+  if (tiles.length) {
+    const hh = 250; rr(x, M, y, PW - 2 * M, hh, 26); x.fillStyle = '#fff'; x.fill(); x.lineWidth = 2.5; x.strokeStyle = C.s; x.stroke();
+    rr(x, M + 28, y + 30, 8, 44, 4); x.fillStyle = C.s; x.fill();
+    T(x, 'Scarica tutto con un tocco', M + 56, y + 52, 34, '800', C.p);
+    const sub = 'Un solo tocco per scaricare tutte le foto in un unico file ZIP.'; T(x, sub, M + 56, y + 96, fit(x, sub, PW - 2 * M - 90, 23, '600'), '600', C.mu);
+    const gap = 18, tw = (PW - 2 * M - 56 - gap * (tiles.length - 1)) / tiles.length, th = 100, ty = y + 126;
+    tiles.forEach((t, i) => {
+      const tx = M + 28 + i * (tw + gap); rr(x, tx, ty, tw, th, 22); x.fillStyle = t.f === 'g' ? C.s : C.p; x.fill();
+      const fg = t.f === 'g' ? C.p : C.b, ax = tx + 40, ay = ty + th / 2;
+      x.save(); x.strokeStyle = fg; x.lineWidth = 6; x.lineCap = 'round'; x.lineJoin = 'round'; x.beginPath();
+      if (t.dl) { x.moveTo(ax, ay - 20); x.lineTo(ax, ay + 12); x.moveTo(ax - 14, ay - 2); x.lineTo(ax, ay + 14); x.lineTo(ax + 14, ay - 2); x.moveTo(ax - 16, ay + 26); x.lineTo(ax + 16, ay + 26); } else { x.moveTo(ax - 14, ay - 16); x.lineTo(ax + 14, ay); x.lineTo(ax - 14, ay + 16); }
+      x.stroke(); x.restore();
+      const lw = tw - 84; T(x, t.t, tx + 76, ty + 38, fit(x, t.t, lw, 24, '800'), '800', fg); T(x, t.s, tx + 76, ty + 72, fit(x, t.s, lw, 19, '600'), '600', fg);
+      rects.push(t.page !== undefined ? { X: tx, Y: ty, w: tw, h: th, page: t.page } : { X: tx, Y: ty, w: tw, h: th, url: dlUrl(t.url) });
+    });
+    y += hh + 26;
+  }
+  if (hasLinks) { const m = 'Usa i pulsanti “Guarda online” e “Scarica” nelle pagine seguenti per vedere e scaricare foto e video.'; T(x, m, M, y + 16, fit(x, m, PW - 2 * M, 24, '600'), '600', C.mu); y += 40; }
+  return y + 14;
+}
+function drawCont(x, job, cfg) {
+  x.fillStyle = C.p; x.fillRect(0, 0, PW, 110); x.fillStyle = C.s; x.fillRect(0, 110, PW, 6);
+  T(x, bizName(cfg), M, 56, fit(x, bizName(cfg), 520, 38, '800'), '800', C.b);
+  const r = `${job.client} • ${fmtDate(job.date)}`;
+  T(x, r, PW - M, 56, fit(x, r, 560, 26, '600'), '600', C.s, 'right'); return 170;
+}
+function drawSection(x, y, title) {
+  rr(x, M, y - 20, 10, 40, 5); x.fillStyle = C.s; x.fill();
+  T(x, title, M + 32, y, 36, '700', C.p); return y + 56;
+}
+const BW = (PW - 2 * M - 40) / 2, FH = 556, RH = 686, LINKH = 44, VPP = 3, SX = 595.28 / PW, SY = 841.89 / PH, SC = 2;
+function drawCell(x, X, Y, kind, has, num) {
+  const before = kind === 'b', pw = 150, ph = 46;
+  rr(x, X, Y, pw, ph, 23); x.fillStyle = before ? C.p : C.s; x.fill();
+  T(x, before ? 'PRIMA' : 'DOPO', X + pw / 2, Y + ph / 2 + 2, 24, '700', before ? C.b : C.pd, 'center');
+  if (!before) T(x, 'Coppia ' + num, X + BW, Y + ph / 2 + 2, 24, '600', C.mu, 'right');
+  const fy = Y + 56;
+  rr(x, X, fy, BW, FH, 22); x.fillStyle = C.bd; x.fill();
+  if (!has) { x.save(); x.setLineDash([12, 10]); x.lineWidth = 3; x.strokeStyle = C.s; rr(x, X + 10, fy + 10, BW - 20, FH - 20, 16); x.stroke(); x.restore(); T(x, 'Nessuna foto', X + BW / 2, fy + FH / 2, 26, '600', C.mu, 'center'); }
+  x.lineWidth = 2; x.strokeStyle = 'rgba(15,76,92,.25)'; rr(x, X, fy, BW, FH, 22); x.stroke();
+  return fy;
+}
+function drawPill(x, X, Y, w, label, filled) {
+  rr(x, X, Y, w, LINKH, 22);
+  if (filled) { x.fillStyle = C.p; x.fill(); } else { x.fillStyle = '#fff'; x.fill(); x.lineWidth = 2.5; x.strokeStyle = C.p; x.stroke(); }
+  T(x, label, X + w / 2, Y + LINKH / 2 + 2, 22, '700', filled ? C.b : C.p, 'center');
+}
+const vidThumbUrl = u => String(u).replace('/upload/', '/upload/so_1,w_1100,c_limit,q_auto:good/').replace(/\.[A-Za-z0-9]+(\?.*)?$/, '.jpg');
+const loadImgCors = src => new Promise((res, rej) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = rej; i.src = src; });
+async function getVidThumbs(vids) {
+  return Promise.all(vids.map(v => Promise.race([loadImgCors(vidThumbUrl(v.url)), new Promise((_, r) => setTimeout(r, 12000))]).catch(() => null)));
+}
+function drawVideoPage(x, job, cfg, vids, base, thumbs) {
+  drawCont(x, job, cfg); const y0 = drawSection(x, 190, 'Video dell’intervento'), out = [];
+  const TW = 560, TH = 315, CH = 360, STEP = 384, RX = M + TW + 50 + 20;
+  vids.forEach((v, i) => {
+    const Y = y0 + i * STEP, nm = v.name || ('Video ' + (base + i + 1)), tx = M + 22, ty = Y + 22, img = thumbs && thumbs[i];
+    rr(x, M, Y, PW - 2 * M, CH, 24); x.fillStyle = C.b; x.fill();
+    x.save(); rr(x, tx, ty, TW, TH, 16); x.clip();
+    if (img) { const s = Math.max(TW / img.naturalWidth, TH / img.naturalHeight), dw = img.naturalWidth * s, dh = img.naturalHeight * s; x.drawImage(img, tx + (TW - dw) / 2, ty + (TH - dh) / 2, dw, dh); }
+    else { x.fillStyle = C.p; x.fillRect(tx, ty, TW, TH); }
+    x.fillStyle = 'rgba(10,54,65,0.28)'; x.fillRect(tx, ty, TW, TH); x.restore();
+    x.beginPath(); x.arc(tx + TW / 2, ty + TH / 2, 52, 0, 7); x.fillStyle = 'rgba(255,255,255,0.92)'; x.fill();
+    x.beginPath(); x.moveTo(tx + TW / 2 - 14, ty + TH / 2 - 26); x.lineTo(tx + TW / 2 + 28, ty + TH / 2); x.lineTo(tx + TW / 2 - 14, ty + TH / 2 + 26); x.closePath(); x.fillStyle = C.p; x.fill();
+    x.beginPath(); x.arc(M + 22 + 26, ty + 26, 26, 0, 7); x.fillStyle = C.p; x.fill(); T(x, String(base + i + 1), M + 48, ty + 28, 26, '800', C.b, 'center');
+    const rw = PW - M - 22 - RX;
+    T(x, nm, RX, Y + 70, fit(x, nm, rw, 30, '700'), '700', C.p);
+    T(x, 'Tocca l’anteprima per guardare il video', RX, Y + 110, fit(x, 'Tocca l’anteprima per guardare il video', rw, 22, '600'), '600', C.mu);
+    if (v.size) T(x, mb(v.size), RX, Y + 144, 22, '600', C.mu);
+    const pw = (rw - 20) / 2, py = Y + 200;
+    drawPill(x, RX, py, pw, 'Guarda video', false); drawPill(x, RX + pw + 20, py, pw, 'Scarica video', true);
+    out.push({ X: tx, Y: ty, w: TW, h: TH, url: v.url }, { X: RX, Y: py, w: pw, h: LINKH, url: v.url }, { X: RX + pw + 20, Y: py, w: pw, h: LINKH, url: dlUrl(v.url) });
+  });
+  return out;
+}
+const toBlobP = (c, t, q) => new Promise(r => c.toBlob(r, t, q));
+async function asJpeg(b) { return b.type === 'image/jpeg' ? b : resizeBlob(b, 2000, 0.88); }
+
+async function makePdf(job, opts = {}) {
+  const cfg = getCfg(); await loadFonts();
+  const logoImg = cfg.logo ? await loadImg(cfg.logo).catch(() => null) : null;
+  const links = !!opts.links, ups = job.uploads || {}, vids = links ? (job.videos || []).filter(v => v.url) : [];
+  const P = job.pairs, pp = Math.ceil(P.length / 2), vp = Math.ceil(vids.length / VPP), n = 1 + pp + vp;
+  const vthumbs = vids.length ? await getVidThumbs(vids) : [];
+  const zk = links ? await zipKeys(job) : {}, dl = { b: zk.b && ups[zk.b.key] ? { url: ups[zk.b.key], n: zk.b.blobs.length } : null, a: zk.a && ups[zk.a.key] ? { url: ups[zk.a.key], n: zk.a.blobs.length } : null, v: vids.length ? { n: vids.length, url: vids.length === 1 ? vids[0].url : '', page: 1 + pp } : null };
+  const hasLinks = links && (vids.length > 0 || Object.keys(ups).length > 0);
+  const pdfPages = [], prevs = [];
+  for (let pi = 0; pi < n; pi++) {
+    const c = document.createElement('canvas'); c.width = PW * SC; c.height = PH * SC;
+    const x = c.getContext('2d'); x.scale(SC, SC);
+    x.fillStyle = C.c; x.fillRect(0, 0, PW, PH);
+    const place = [], rects = [];
+    if (pi === 0) drawFirst(x, job, cfg, logoImg, hasLinks, dl, rects);
+    else if (pi <= pp) {
+      drawCont(x, job, cfg);
+      const y0 = drawSection(x, 190, 'Foto prima e dopo l’intervento');
+      for (let r = 0; r < 2; r++) {
+        const idx = (pi - 1) * 2 + r; if (idx >= P.length) break;
+        const Y = y0 + r * RH;
+        for (const [k, X] of [['b', M], ['a', M + BW + 40]]) {
+          const fy = drawCell(x, X, Y, k, !!P[idx][k], idx + 1);
+          if (P[idx][k]) {
+            place.push({ blob: P[idx][k], fx: X, fy });
+            const u = links ? ups[await fp(P[idx][k])] : null;
+            if (u) { drawPill(x, X, fy + FH + 8, 250, 'Guarda online', false); drawPill(x, X + 270, fy + FH + 8, 250, 'Scarica foto', true);
+              rects.push({ X, Y: fy + FH + 8, w: 250, h: LINKH, url: u }, { X: X + 270, Y: fy + FH + 8, w: 250, h: LINKH, url: dlUrl(u) }); }
+          }
+        }
+      }
+    } else { const vi = pi - 1 - pp; rects.push(...drawVideoPage(x, job, cfg, vids.slice(vi * VPP, (vi + 1) * VPP), vi * VPP, vthumbs.slice(vi * VPP, (vi + 1) * VPP))); }
+    x.fillStyle = C.s; x.fillRect(M, PH - 100, PW - 2 * M, 3);
+    T(x, bizName(cfg) + (cfg.phone ? '  •  ' + cfg.phone : ''), M, PH - 58, 24, '600', C.mu);
+    T(x, `Pagina ${pi + 1} di ${n}`, PW - M, PH - 58, 24, '600', C.mu, 'right');
+
+    const photos = [], items = [];
+    for (const it of place) {
+      const jb = await asJpeg(it.blob), img = await blobImg(jb);
+      const iw = img.naturalWidth, ih = img.naturalHeight, s = Math.min((BW - 12) / iw, (FH - 12) / ih);
+      const dw = iw * s, dh = ih * s, dx = it.fx + (BW - dw) / 2, dy = it.fy + (FH - dh) / 2;
+      photos.push({ data: new Uint8Array(await jb.arrayBuffer()), w: iw, h: ih, px: dx * SX, py: 841.89 - (dy + dh) * SY, pw: dw * SX, ph: dh * SY });
+      items.push({ img, dx, dy, dw, dh });
+    }
+    const bgBlob = await toBlobP(c, 'image/jpeg', 0.9);
+    pdfPages.push({ bg: { data: new Uint8Array(await bgBlob.arrayBuffer()), w: c.width, h: c.height }, photos, links: rects.map(r => ({ x: r.X * SX, y: 841.89 - (r.Y + r.h) * SY, w: r.w * SX, h: r.h * SY, url: r.url, page: r.page })) });
+    const pc = document.createElement('canvas'); pc.width = PW; pc.height = PH;
+    const px = pc.getContext('2d'); px.drawImage(c, 0, 0, PW, PH);
+    items.forEach(i => px.drawImage(i.img, i.dx, i.dy, i.dw, i.dh));
+    prevs.push({ blob: await toBlobP(pc, 'image/jpeg', 0.8) });
+    c.width = c.height = 0; pc.width = pc.height = 0;
+  }
+  return { jpegs: prevs, pdf: buildPdf(pdfPages) };
+}
+
+/* ====== PDF operatore: riepilogo e ricevuta di pagamento (senza nomi delle aziende) ====== */
+function drawHead(x, cfg, logoImg, title, right) {
+  x.fillStyle = C.p; x.fillRect(0, 0, PW, 330);
+  x.save(); x.globalAlpha = .08; x.fillStyle = C.b; x.beginPath(); x.arc(PW - 110, 30, 230, 0, 7); x.fill(); x.beginPath(); x.arc(30, 340, 170, 0, 7); x.fill(); x.restore();
+  x.fillStyle = C.s; x.fillRect(0, 330, PW, 8);
+  const lx = M, ly = 62, ls = 150;
+  if (logoImg) { rr(x, lx, ly, ls, ls, 30); x.fillStyle = C.c; x.fill(); x.save(); rr(x, lx, ly, ls, ls, 30); x.clip(); contain(x, logoImg, lx, ly, ls, ls, 14); x.restore(); }
+  else { x.beginPath(); x.arc(lx + 75, ly + 75, 75, 0, 7); x.fillStyle = C.b; x.fill(); T(x, [...bizName(cfg)][0].toUpperCase(), lx + 75, ly + 80, 84, '800', C.p, 'center'); }
+  const tx = lx + ls + 40, nw = PW - M - tx, name = bizName(cfg);
+  T(x, name, tx, 112, fit(x, name, nw, 62, '800'), '800', C.b);
+  const tag = cfg.tagline + (cfg.phone ? '  •  ' + cfg.phone : '');
+  T(x, tag, tx, 172, fit(x, tag, nw, 28, '600'), '600', C.s);
+  T(x, title, M, 265, 46, '700', '#FFFFFF');
+  T(x, right, PW - M, 265, fit(x, right, 420, 28, '600'), '600', C.s, 'right');
+}
+const HR_ = 64, PR_ = 78, TH_ = 56, TT_ = 84;
+function flowSection(items, title, head, rows, none, tot) {
+  items.push({ k: 'title', t: title, h: TT_, need: TT_ + TH_ + (rows.length ? 78 : 70) }, { k: 'thead', c: head, h: TH_ });
+  if (rows.length) rows.forEach((r, i) => items.push({ k: head === 'p' ? 'prow' : head === 'c' ? 'crow' : 'hrow', r, i, h: head === 'p' ? PR_ : HR_ })); else items.push({ k: 'none', t: none, h: 70 });
+  items.push({ k: 'tot', t: tot, h: 84 }, { k: 'gap', h: 14 });
+}
+function drawFlowItem(x, it, links, rects) {
+  const Y = it.y, W = PW - 2 * M;
+  const zebra = h => { if (it.i % 2 === 0) { rr(x, M, Y, W, h - 6, 14); x.fillStyle = C.b; x.fill(); } };
+  if (it.k === 'title') { rr(x, M, Y + 16, 10, 40, 5); x.fillStyle = C.s; x.fill(); T(x, it.t, M + 32, Y + 36, 36, '700', C.p); }
+  else if (it.k === 'thead') {
+    rr(x, M, Y, W, TH_ - 6, 14); x.fillStyle = C.p; x.fill(); const hy = Y + 25;
+    if (it.c === 'p') { T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Nota', M + 250, hy, 22, '700', C.b); T(x, 'Importo', M + 760, hy, 22, '700', C.b, 'right'); T(x, 'Ricevuta', M + W - 24, hy, 22, '700', C.b, 'right'); }
+    else { T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Luogo', M + 250, hy, 22, '700', C.b); T(x, 'Ore', M + 790, hy, 22, '700', C.b, 'right'); T(x, 'Paga', M + 920, hy, 22, '700', C.b, 'right'); T(x, it.c === 'c' ? 'Coperto' : 'Totale', M + W - 24, hy, 22, '700', C.b, 'right'); }
+  }
+  else if (it.k === 'hrow' || it.k === 'crow') {
+    zebra(HR_); const cy = Y + HR_ / 2 - 3;
+    const e = it.k === 'crow' ? it.r.e : it.r, amt = it.k === 'crow' ? it.r.covered : e.hours * e.rate, hrs = it.k === 'crow' && it.r.total > 0 ? e.hours * it.r.covered / it.r.total : e.hours;
+    let pl = e.place || '—'; if (it.k === 'crow') { const f = it.r.before + it.r.covered; if (f < it.r.total - 0.005) pl += ' (parziale)'; else if (it.r.before > 0.005) pl += ' (saldo)'; }
+    T(x, fmtD(e.date), M + 24, cy, 26, '600', C.ink); T(x, pl, M + 250, cy, fit(x, pl, 440, 26, '400'), '400', C.ink);
+    T(x, nf(hrs) + ' h', M + 790, cy, 26, '600', C.ink, 'right'); T(x, eur(e.rate), M + 920, cy, 24, '400', C.mu, 'right'); T(x, eur(amt), M + W - 24, cy, 26, '700', C.p, 'right');
+  }
+  else if (it.k === 'prow') {
+    const pm = it.r; zebra(PR_); const cy = Y + PR_ / 2 - 3, nt = pm.note || 'Pagamento';
+    T(x, fmtD(pm.date), M + 24, cy, 26, '600', C.ink); T(x, nt, M + 250, cy, fit(x, nt, 400, 26, '400'), '400', C.ink); T(x, eur(pm.amount), M + 760, cy, 26, '700', C.p, 'right');
+    if (pm.file) {
+      if (links && pm.rurl) { const pw = 240, px = M + W - 24 - pw, py = Y + (PR_ - 6 - LINKH) / 2; drawPill(x, px, py, pw, 'Vedi ricevuta', true); rects.push({ X: px, Y: py, w: pw, h: LINKH, url: pm.rurl }); }
+      else T(x, 'Allegata ✓', M + W - 24, cy, 24, '600', C.mu, 'right');
+    } else T(x, '—', M + W - 24, cy, 24, '400', C.mu, 'right');
+  }
+  else if (it.k === 'none') T(x, it.t, M + 24, Y + 32, 26, '400', C.mu);
+  else if (it.k === 'note') { rr(x, M, Y + 4, W, it.h - 14, 16); x.fillStyle = '#fff'; x.fill(); x.lineWidth = 2; x.strokeStyle = C.bd; x.stroke(); T(x, it.t, M + 28, Y + it.h / 2 - 3, fit(x, it.t, W - 56, 24, '600'), '600', C.mu); }
+  else if (it.k === 'bal') {
+    rr(x, M, Y, W, it.h - 10, 24); x.fillStyle = C.p; x.fill();
+    T(x, it.l, M + 34, Y + 44, 25, '600', C.s); T(x, it.v, M + 34, Y + 92, 50, '800', C.b); T(x, it.s, PW - M - 34, Y + 92, 25, '600', C.b, 'right');
+  }
+  else if (it.k === 'tot') {
+    let X = PW - M; rr(x, M, Y + 8, W, 66, 16); x.fillStyle = C.pd; x.fill();
+    it.t.slice().reverse().forEach(([l, v]) => { T(x, v, X - 24, Y + 42, 30, '800', C.b, 'right'); x.font = `800 30px ${FONT}`; const vw = x.measureText(v).width; T(x, l, X - 24 - vw - 14, Y + 43, 22, '600', C.s, 'right'); x.font = `600 22px ${FONT}`; X -= 24 + vw + 14 + x.measureText(l).width + 40; });
+  }
+}
+async function renderFlowPdf(o) {
+  const { cfg, logoImg, items, links } = o;
+  const pages = [[]]; let y = o.startY, pi = 0;
+  for (const it of items) { if (y + (it.need || it.h) > LIM) { pages.push([]); pi++; y = 200; } pages[pi].push({ ...it, y }); y += it.h; }
+  const n = pages.length, pdfPages = [], prevs = [];
+  for (let pg = 0; pg < n; pg++) {
+    const c = document.createElement('canvas'); c.width = PW * SC; c.height = PH * SC;
+    const x = c.getContext('2d'); x.scale(SC, SC); x.fillStyle = C.c; x.fillRect(0, 0, PW, PH);
+    const rects = [];
+    if (pg === 0) { drawHead(x, cfg, logoImg, o.title, o.right); o.drawTop(x, rects); }
+    else {
+      x.fillStyle = C.p; x.fillRect(0, 0, PW, 110); x.fillStyle = C.s; x.fillRect(0, 110, PW, 6);
+      T(x, bizName(cfg), M, 56, fit(x, bizName(cfg), 520, 38, '800'), '800', C.b); T(x, o.contRight, PW - M, 56, fit(x, o.contRight, 560, 26, '600'), '600', C.s, 'right');
+    }
+    for (const it of pages[pg]) drawFlowItem(x, it, links, rects);
+    x.fillStyle = C.s; x.fillRect(M, PH - 100, PW - 2 * M, 3);
+    T(x, bizName(cfg) + (cfg.phone ? '  •  ' + cfg.phone : ''), M, PH - 58, 24, '600', C.mu); T(x, `Pagina ${pg + 1} di ${n}`, PW - M, PH - 58, 24, '600', C.mu, 'right');
+    const bgBlob = await toBlobP(c, 'image/jpeg', 0.9);
+    pdfPages.push({ bg: { data: new Uint8Array(await bgBlob.arrayBuffer()), w: c.width, h: c.height }, photos: [], links: rects.map(r => ({ x: r.X * SX, y: 841.89 - (r.Y + r.h) * SY, w: r.w * SX, h: r.h * SY, url: r.url })) });
+    const pc = document.createElement('canvas'); pc.width = PW; pc.height = PH; pc.getContext('2d').drawImage(c, 0, 0, PW, PH);
+    prevs.push({ blob: await toBlobP(pc, 'image/jpeg', 0.8) }); c.width = c.height = 0; pc.width = pc.height = 0;
+  }
+  return { jpegs: prevs, pdf: buildPdf(pdfPages) };
+}
+async function pdfBase(opts) { const cfg = getCfg(); await loadFonts(); return { cfg, logoImg: cfg.logo ? await loadImg(cfg.logo).catch(() => null) : null, links: !!opts.links }; }
+
+async function makeWorkerPdf(w, opts = {}) {
+  const base = await pdfBase(opts), { cfg } = base, [from, to] = presetRange(S.wp), st = wStats(w.id, from, to), bal = wBalance(w.id);
+  const es = st.es.slice().sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id), ps = st.ps.slice().sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+  const per = from && to ? `${fmtD(from)} – ${fmtD(to)}` : 'Tutto il periodo', items = [];
+  flowSection(items, 'Ore lavorate', 'h', es, 'Nessuna ora registrata nel periodo', [['Ore totali', nf(st.hours)], ['Maturato', eur(st.earned)]]);
+  flowSection(items, 'Pagamenti ricevuti', 'p', ps, 'Nessun pagamento nel periodo', [['Totale pagato', eur(st.paid)]]);
+  return renderFlowPdf({ ...base, items, title: 'Riepilogo ore e pagamenti', right: per, contRight: `${w.name} • ${per}`, startY: 825, drawTop: x => {
+    infoCard(x, M, 385, PW - 2 * M, 110, 'Operatore', w.name, false);
+    const cw = (PW - 2 * M - 40) / 3;
+    infoCard(x, M, 515, cw, 124, 'Ore lavorate', nf(st.hours) + ' ore', false); infoCard(x, M + cw + 20, 515, cw, 124, 'Maturato', eur(st.earned), false); infoCard(x, M + 2 * (cw + 20), 515, cw, 124, 'Pagato', eur(st.paid), false);
+    rr(x, M, 659, PW - 2 * M, 130, 24); x.fillStyle = C.p; x.fill();
+    T(x, bal < -0.005 ? 'Anticipo già dato (totale)' : 'Saldo da pagare (totale)', M + 34, 706, 26, '600', C.s); T(x, eur(Math.abs(bal)), M + 34, 752, 52, '800', C.b);
+    T(x, bal > 0.005 ? 'Maturato meno pagamenti' : bal < -0.005 ? 'Pagato più di quanto maturato' : 'Tutto saldato ✓', PW - M - 34, 752, 26, '600', C.b, 'right');
+  } });
+}
+
+/* a quali ore si riferisce ogni pagamento: i pagamenti coprono le ore più vecchie per prime */
+function payCover(wid) {
+  const es = S.entries.filter(e => e.wid === wid).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id).map(e => ({ e, total: Math.round(e.hours * e.rate * 100), left: Math.round(e.hours * e.rate * 100) })).filter(r => r.total > 0);
+  const ps = S.payments.filter(p => p.wid === wid).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id), out = new Map(); let i = 0;
+  for (const p of ps) {
+    let amt = Math.round(p.amount * 100); const rows = [];
+    while (amt > 0 && i < es.length) { const r = es[i], take = Math.min(amt, r.left); rows.push({ e: r.e, covered: take / 100, before: (r.total - r.left) / 100, total: r.total / 100 }); r.left -= take; amt -= take; if (r.left <= 0) i++; }
+    out.set(p.id, { rows, excess: amt / 100 });
+  }
+  return out;
+}
+async function makePaymentPdf(w, pm, opts = {}) {
+  const base = await pdfBase(opts), cov = payCover(w.id).get(pm.id) || { rows: [], excess: pm.amount };
+  const earned = S.entries.filter(e => e.wid === w.id && e.date <= pm.date).reduce((a, e) => a + e.hours * e.rate, 0);
+  const paid = S.payments.filter(q => q.wid === w.id && (q.date < pm.date || (q.date === pm.date && q.id <= pm.id))).reduce((a, q) => a + q.amount, 0), bal = earned - paid;
+  const covered = cov.rows.reduce((a, r) => a + r.covered, 0), hrs = cov.rows.reduce((a, r) => a + (r.total > 0 ? r.e.hours * r.covered / r.total : 0), 0), items = [];
+  flowSection(items, 'Lavoro coperto da questo pagamento', 'c', cov.rows, 'Nessuna ora registrata da coprire', [['Ore', nf(hrs)], ['Totale coperto', eur(covered)]]);
+  if (cov.excess > 0.005) items.push({ k: 'note', t: `Anticipo di ${eur(cov.excess)}: non ancora coperto da ore registrate`, h: 84 });
+  items.push({ k: 'bal', l: `Saldo al ${fmtD(pm.date)}`, v: eur(Math.abs(bal)), s: bal > 0.005 ? 'Ancora da pagare' : bal < -0.005 ? 'Anticipo già dato' : 'Tutto saldato ✓', h: 150 });
+  let ty = 659; const hasNote = !!(pm.note || '').trim(), hasRc = !!pm.file;
+  return renderFlowPdf({ ...base, items, title: 'Ricevuta di pagamento', right: fmtD(pm.date), contRight: `${w.name} • ${fmtD(pm.date)}`, startY: 385 + 130 + 144 + (hasNote ? 130 : 0) + (hasRc ? 130 : 0) + 36, drawTop: (x, rects) => {
+    infoCard(x, M, 385, PW - 2 * M, 110, 'Operatore', w.name, false);
+    const cw = (PW - 2 * M - 20) / 2; infoCard(x, M, 515, cw, 124, 'Data del pagamento', fmtD(pm.date), false); infoCard(x, M + cw + 20, 515, cw, 124, 'Importo pagato', eur(pm.amount), true);
+    if (hasNote) { infoCard(x, M, ty, PW - 2 * M, 110, 'Nota', pm.note.trim(), false); ty += 130; }
+    if (hasRc) {
+      rr(x, M, ty, PW - 2 * M, 110, 22); x.fillStyle = C.b; x.fill(); T(x, 'Ricevuta del bonifico', M + 28, ty + 36, 22, '600', C.mu);
+      if (base.links && pm.rurl) { T(x, 'Apri il documento online', M + 28, ty + 78, 30, '700', C.p); const pw = 300, px = PW - M - 28 - pw, py = ty + 33; drawPill(x, px, py, pw, 'Vedi ricevuta', true); rects.push({ X: px, Y: py, w: pw, h: LINKH, url: pm.rurl }); }
+      else T(x, 'Allegata ✓', M + 28, ty + 78, 30, '700', C.p);
+      ty += 130;
+    }
+  } });
+}
+
+/* ====== Avvio ====== */
+(async function init() {
+  try { await load(); } catch (e) { console.error(e); showBoot('Impossibile aprire i dati: ' + ((e && e.message) || e) + '.<br>Chiudi tutte le schede dell’app e riprova.'); return; }
+  S.view = getCfg().name ? 'home' : 'settings'; S.tab = 'home';
+  render();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+  if (/[?&]shared=1/.test(location.search)) {
+    history.replaceState({}, '', location.pathname);
+    try {
+      const c = await caches.open('cl-share'), r = await c.match('./shared-backup');
+      if (r) {
+        const nm = decodeURIComponent(r.headers.get('X-Name') || 'backup'), f = new File([await r.blob()], nm); await c.delete('./shared-backup');
+        if (confirm('Ripristinare i dati dal file “' + nm + '”?\n(I dati già presenti non vengono duplicati)')) {
+          toast('Ripristino in corso...'); const k = await restoreBackup(f); await load(); render();
+          toast(`Ripristinati: ${k.jobs} lavori, ${k.workers} operatori, ${k.entries} ore, ${k.payments} pagamenti`);
+        }
+      }
+    } catch (err) { console.error(err); toast('Errore: ' + (err && err.message || err)); }
+  }
+})();
