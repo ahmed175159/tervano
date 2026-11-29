@@ -219,11 +219,26 @@ a.lnk{display:inline-block;background:var(--p);color:var(--b);text-decoration:no
 .agh{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;color:var(--p)}.agh span span{color:var(--mu);font-weight:500}.agh .chip{padding:3px 11px;margin-inline-start:6px}.agh .chip .i{width:15px;height:15px;vertical-align:-3px}
 .agnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;color:var(--p)}
 .li.bag{background:#FBF3E4;border-radius:10px;padding:6px 8px;margin-top:4px;cursor:pointer}
+
+.alink{color:var(--p);font-weight:700;text-decoration:underline;text-decoration-color:var(--s);text-underline-offset:3px}
+.sgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sph{position:relative;aspect-ratio:1;border-radius:12px;overflow:hidden;background:var(--b)}.sph img{width:100%;height:100%;object-fit:cover;display:block}
+.sph .xbtn{position:absolute;top:4px;right:4px;width:30px;height:30px;font-size:13px;border-radius:9px}.sph .badge{top:4px;left:4px;font-size:10px;padding:1px 7px}
+.msgp{position:relative;border-radius:14px;overflow:hidden;border:1.5px solid var(--bd);background:var(--b);max-width:260px}.msgp img{width:100%;display:block}
+.msgp .xbtn{position:absolute;top:6px;right:6px}
+.clogo{width:44px;height:44px;border-radius:12px;object-fit:contain;background:var(--b);border:1px solid var(--bd);flex:none}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="modal"></div>
-<script src="app.js"></script>
+<script>
+window.__errs=[];
+addEventListener('error',function(e){__errs.push((e.message||'errore')+' ['+String(e.filename||'').split('/').pop()+':'+(e.lineno||'')+']')});
+addEventListener('unhandledrejection',function(e){__errs.push('Promise: '+((e.reason&&(e.reason.message||e.reason.name))||e.reason))});
+async function repairApp(){try{var r=await navigator.serviceWorker.getRegistrations();for(var i=0;i<r.length;i++)await r[i].unregister();var k=await caches.keys();for(var j=0;j<k.length;j++)if(k[j]!=='cl-share')await caches.delete(k[j])}catch(e){}location.replace(location.pathname+'?r='+Date.now())}
+setTimeout(function(){var a=document.getElementById('app');if(a&&!a.innerHTML.trim()){a.innerHTML='<div style="padding:36px 22px;text-align:center;color:#0F4C5C;font-family:sans-serif"><b style="font-size:20px">Tervano Service</b><p style="line-height:1.6">L\u2019app non si \u00e8 avviata. I tuoi dati sono al sicuro.</p><button onclick="repairApp()" style="padding:13px 24px;border-radius:12px;border:0;background:#0F4C5C;color:#fff;font-size:16px">Ripara e riapri</button><p style="font-size:12px;color:#777;margin-top:22px;word-break:break-word">'+(__errs.join(" | ")||'nessun errore rilevato (app.js non caricato?)').replace(/</g,'&lt;')+'</p></div>'}},4000);
+</script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

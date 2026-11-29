@@ -13,6 +13,11 @@ const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 const todayStr = () => iso(new Date());
 const fmtDate = s => { try { return new Date(s + 'T00:00:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }); } catch { return s; } };
 const fmtD = s => s ? s.split('-').reverse().join('/') : '';
+const mapUrl = a => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a);
+const telHref = p => 'tel:' + String(p).replace(/[^\d+]/g, '');
+const mapLink = (a, t) => a ? `<a class="alink" data-act="link" href="${esc(mapUrl(a))}" target="_blank" rel="noopener">📍 ${esc(t || a)}</a>` : '';
+const telLink = p => p ? `<a class="alink" data-act="link" href="${esc(telHref(p))}">📞 ${esc(p)}</a>` : '';
+const linkText = s => esc(s).replace(/\+?\d[\d ]{7,}\d/g, m => { const n = m.replace(/\D/g, '').length; return n >= 8 && n <= 15 ? `<a class="alink" data-act="link" href="${telHref(m)}">${m}</a>` : m; });
 const wTxt = n => n === 1 ? '1 operatore' : `${n} operatori`;
 const hTxt = h => h === 1 ? '1 ora' : `${nf(h)} ore`;
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } };
@@ -102,14 +107,14 @@ function normJob(j) {
   }
   j.service = AR2IT[j.service] || j.service;
   j.crew = j.crew || []; j.rate = j.rate || 0; j.basis = j.basis || 'worker'; j.videos = j.videos || []; j.uploads = j.uploads || {}; j.showHours = j.showHours !== false;
-  j.status = j.status || 'done'; j.expenses = j.expenses || []; j.received = j.received || 0; j.due = j.due || ''; j.siteUid = j.siteUid || ''; j.time = j.time || '';
+  j.status = j.status || 'done'; j.expenses = j.expenses || []; j.received = j.received || 0; j.due = j.due || ''; j.siteUid = j.siteUid || ''; j.time = j.time || ''; j.timeEnd = j.timeEnd || ''; j.ownerName = j.ownerName || ''; j.ownerPhone = j.ownerPhone || ''; j.floor = j.floor || ''; j.msgShot = j.msgShot || null; j.sb = j.sb || []; j.sa = j.sa || [];
   return j;
 }
-const photoCount = j => j.pairs.reduce((a, p) => a + (p.b ? 1 : 0) + (p.a ? 1 : 0), 0);
+const photoCount = j => j.pairs.reduce((a, p) => a + (p.b ? 1 : 0) + (p.a ? 1 : 0), 0) + (j.sb || []).length + (j.sa || []).length;
 
 /* ====== Stato ====== */
 const S = {
-  view: 'home', tab: 'home', stack: [], jobs: [], companies: [], workers: [], entries: [], payments: [], sites: [], ag: null, sd: null, rp: { m: '', c: 'all' }, site: null,
+  view: 'home', tab: 'home', stack: [], jobs: [], companies: [], workers: [], entries: [], payments: [], sites: [], ag: null, sd: null, pr: { co: '', from: '', to: '', price: false, iva: false }, rp: { m: '', c: 'all' }, site: null,
   f: { q: '', n: '', st: 'all', from: '', to: '', company: 'all' }, wp: 'all', wid: null,
   job: null, draft: null, cd: null, wd: null, ed: null, pd: null, cfgDraft: null,
   urls: [], pu: [], pdf: null, mUrls: [], bk: null
@@ -296,29 +301,50 @@ VIEWS.companies = () => {
   const cards = S.companies.map(c => {
     const js = real(S.jobs.filter(j => j.client === c.name)), rev = js.reduce((a, j) => a + revenue(j), 0);
     return `<div class="card click" data-act="company" data-id="${c.id}">
-      <div class="rowb"><b class="nm">${esc(c.name)}</b><span class="pill ${c.rate > 0 ? 'gold' : ''}">${c.rate > 0 ? eur(c.rate) + '/ora' : 'Tariffa non impostata'}</span></div>
+      <div class="rowb">${c.logo ? `<img class="clogo" src="${c.logo}" alt="">` : ''}<b class="nm" style="flex:1">${esc(c.name)}</b><span class="pill ${c.rate > 0 ? 'gold' : ''}">${c.rate > 0 ? eur(c.rate) + '/ora' : 'Tariffa non impostata'}</span></div>
       <div class="meta">${js.length} ${js.length === 1 ? 'lavoro' : 'lavori'} • ${nf(sumHours(js))} ore di lavoro${rev > 0 ? ' • incasso ' + eur(rev) : ''}</div></div>`;
   }).join('');
   return topbar('Aziende', { noback: true, action: `<button class="icon-btn" data-act="newcompany" aria-label="Nuova azienda">${ic('plus')}</button>` }) +
     `<div class="wrap"><div class="hint">Per ogni azienda puoi impostare la tua <b>tariffa oraria</b>: serve solo a te per calcolare gli incassi e <b>non appare mai nel PDF</b>.</div>
     ${cards || '<div class="empty"><b>Nessuna azienda</b>Le aziende si creano da sole quando registri un lavoro, oppure con il pulsante +</div>'}</div>` + navHtml();
 };
+const ROLES = ['Segreteria', 'Titolare', 'Responsabile', 'Amministrazione', 'Capo cantiere'];
+const clogoHtml = c => c.logo ? `<div class="msgp" style="width:64px;max-width:64px;position:relative"><img src="${c.logo}" alt=""></div><button type="button" class="chip" style="margin-top:6px" data-act="rmclogo">Rimuovi</button>` : `<label class="logo-prev fl" style="cursor:pointer">Logo<input type="file" accept="image/*" data-clogo></label>`;
+const ctsHtml = c => (c.contacts || []).map((x, i) => `<div class="crew"><div class="crow"><input class="in" data-ct="${i}:name" value="${esc(x.name)}" placeholder="Nome"><button type="button" class="xbtn" data-act="rmcontact" data-i="${i}" aria-label="Rimuovi">✕</button></div>
+  <div class="two"><div><label class="f">Ruolo</label><input class="in" list="roles" data-ct="${i}:role" value="${esc(x.role)}" placeholder="Es: Segreteria"></div><div><label class="f">Telefono</label><input class="in" inputmode="tel" data-ct="${i}:phone" value="${esc(x.phone)}" placeholder="+39 ..."></div></div>${x.phone ? `<div class="meta">${telLink(x.phone)}</div>` : ''}</div>`).join('') + `<datalist id="roles">${ROLES.map(r => `<option value="${r}">`).join('')}</datalist>` + ((c.contacts || []).length ? '' : '<div class="hint" style="margin:0 0 10px">Nessun contatto. Aggiungi la segreteria, il titolare o il referente con il loro numero.</div>');
 const BASIS = { worker: 'Per operatore (operatori × ore)', job: 'A ore (solo le ore del lavoro)', flat: 'A corpo (prezzo fisso per lavoro)' };
 VIEWS.company = () => {
-  const c = S.cd, js = c.id ? S.jobs.filter(j => j.client === c.oldName) : [];
+  const c = S.cd; c.contacts = c.contacts || [];
+  const js = c.id ? S.jobs.filter(j => j.client === c.oldName) : [];
   return topbar(c.id ? 'Azienda' : 'Nuova azienda') + `<div class="wrap">
     <div class="card"><h2>Dati azienda</h2>
+      <div class="rowb" style="justify-content:flex-start;gap:14px;margin-bottom:6px"><div id="clogo">${clogoHtml(c)}</div><div class="meta" style="margin:0">Logo dell’azienda (solo per te, non appare nel PDF)</div></div>
       <label class="f">Nome azienda</label><input class="in" data-o="cd" data-k="name" value="${esc(c.name)}" placeholder="Nome dell’azienda">
       <label class="f">Tariffa oraria (€/ora) o prezzo fisso a corpo (€) — privata, non appare nel PDF</label>
       <input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-o="cd" data-k="rate" data-t="n" value="${c.rate || ''}" placeholder="Es: 14,50">
       <label class="f">Come si calcola l’incasso</label>
       <select class="in" data-o="cd" data-k="basis">${Object.entries(BASIS).map(([k, l]) => `<option value="${k}" ${c.basis === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <label class="f">Note (facoltativo)</label><textarea class="in" data-o="cd" data-k="note" placeholder="Referente, telefono, indirizzo...">${esc(c.note)}</textarea>
+      <label class="f">Note (facoltativo)</label><textarea class="in" data-o="cd" data-k="note" placeholder="Note libere">${esc(c.note)}</textarea>
+    </div>
+    <div class="card"><h2>Contatti <small>segreteria, titolare, referenti</small></h2>
+      <div id="cts">${ctsHtml(c)}</div>
+      <button type="button" class="btn sec addpair" data-act="addcontact">${ic('plus')} Aggiungi contatto</button>
+    </div>
+    <div class="card"><h2>Indirizzi <small>facoltativi</small></h2>
+      <label class="f">Indirizzo dell’ufficio</label><input class="in" data-o="cd" data-k="office" value="${esc(c.office)}" placeholder="Via, numero, città">${c.office ? `<div class="meta">${mapLink(c.office, 'Apri in Google Maps')}</div>` : ''}
+      <label class="f">Indirizzo del magazzino</label><input class="in" data-o="cd" data-k="warehouse" value="${esc(c.warehouse)}" placeholder="Via, numero, città">${c.warehouse ? `<div class="meta">${mapLink(c.warehouse, 'Apri in Google Maps')}</div>` : ''}
+    </div>
+    <div class="card"><h2>Dati fiscali <small>facoltativi</small></h2>
+      <div class="two"><div><label class="f">Partita IVA</label><input class="in" inputmode="numeric" data-o="cd" data-k="piva" value="${esc(c.piva)}" placeholder="IT..."></div>
+      <div><label class="f">Codice fiscale</label><input class="in" data-o="cd" data-k="cf" value="${esc(c.cf)}"></div></div>
+      <div class="two"><div><label class="f">PEC / Email</label><input class="in" type="email" data-o="cd" data-k="pec" value="${esc(c.pec)}" autocapitalize="off"></div>
+      <div><label class="f">Codice SDI</label><input class="in" data-o="cd" data-k="sdi" value="${esc(c.sdi)}" autocapitalize="characters"></div></div>
     </div>
     ${c.id ? `<div class="card"><div class="kv"><div><small>Lavori</small><b>${js.length}</b></div><div><small>Ore di lavoro</small><b>${nf(sumHours(js))}</b></div>
       <div class="full dark"><small>Incasso totale</small><b>${eur(js.reduce((a, j) => a + revenue(j), 0))}</b></div></div></div>
     ${(() => { const all = real(js), fat = all.reduce((a, j) => a + revenue(j), 0), inc = all.reduce((a, j) => a + collected(j), 0), os = js.filter(j => outstanding(j) > 0).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
       return fat > 0 ? `<div class="card priv"><h2>Fatture e incassi <small>privato</small></h2><div class="minis q"><div><small>Fatturato</small><b>${eur(fat)}</b></div><div><small>Incassato</small><b>${eur(inc)}</b></div><div class="${os.length ? 'bad' : 'good'}" style="grid-column:1/-1"><small>Da incassare</small><b>${eur(fat - inc)}</b></div></div>${os.map(outRow).join('')}</div>` : ''; })()}
+    <button class="btn sec" data-act="compreport" style="margin-bottom:10px">${ic('send')} Rapporto del periodo (PDF)</button>
     <button class="btn sec" data-act="compjobs">${ic('jobs')} Vedi i lavori di questa azienda</button>
     <div class="row"><button class="btn dg" data-act="delcomp">${ic('trash')} Elimina azienda</button></div>` : ''}
   </div><div class="bbar"><button class="btn" data-act="savecomp">Salva</button></div>`;
@@ -348,6 +374,7 @@ VIEWS.worker = () => {
     <div class="balance ${bal > 0.005 ? 'due' : ''}"><small>${bal < -0.005 ? 'Anticipo già dato' : 'Saldo da pagare'}</small><b>${eur(Math.abs(bal))}</b><span>${bal > 0.005 ? 'Maturato meno pagamenti, su tutto il periodo' : bal < -0.005 ? 'Hai pagato più di quanto maturato' : 'Tutto saldato'}</span></div>
     <div class="chips tight">${per.map(([k, l]) => `<button class="chip ${S.wp === k ? 'on' : ''}" data-act="wperiod" data-k="${k}">${l}</button>`).join('')}</div>
     <div class="stats2 three"><div class="stat"><b>${nf(st.hours)}</b><span>Ore</span></div><div class="stat"><b>${eur(st.earned)}</b><span>Maturato</span></div><div class="stat"><b>${eur(st.paid)}</b><span>Pagato</span></div></div>
+    ${w.phone ? `<div class="meta" style="margin:0 0 10px">${telLink(w.phone)}</div>` : ''}
     <button class="btn sec" data-act="wsummary">${ic('send')} Invia riepilogo PDF (WhatsApp)</button>
     <h3 class="sec">Ore lavorate</h3>
     ${es.length ? es.map(e => `<div class="li" data-act="editentry" data-id="${e.id}"><div><b>${esc(fmtD(e.date))}${e.client ? ' • ' + esc(e.client) : ''}</b><small>${esc(e.place || '—')}${e.jobId ? ' • da lavoro' : ''}</small></div><div class="amt"><b>${eur(e.hours * e.rate)}</b><small>${nf(e.hours)} h × ${eur(e.rate)}</small></div></div>`).join('') : '<div class="none">Nessuna ora registrata in questo periodo</div>'}
@@ -411,6 +438,16 @@ function pairsHtml() {
   return S.draft.pairs.map((p, i) => `<div class="pair"><div class="pair-h"><span>Coppia ${i + 1}</span><button data-act="rmpair" data-i="${i}">Elimina coppia</button></div>
     <div class="pslots">${slotHtml('b', i)}${slotHtml('a', i)}</div></div>`).join('');
 }
+function msgHtml() {
+  const m = S.draft.msgShot;
+  return m ? `<div class="msgp"><img src="${puUrl(m)}" alt=""><button type="button" class="xbtn" data-act="rmmsg" aria-label="Rimuovi">✕</button></div>` : `<label class="btn sec" style="margin:0">${ic('cam')} Aggiungi screenshot<input type="file" accept="image/*" data-msg hidden></label>`;
+}
+const redrawMsg = () => { const e = $('#msgbox'); if (e) e.innerHTML = msgHtml(); };
+function soloHtml() {
+  const d = S.draft;
+  return ['b', 'a'].map(k => { const arr = d[k === 'b' ? 'sb' : 'sa'] || []; return arr.length ? `<div class="meta" style="margin:10px 0 6px"><b>Solo ${KN[k]}</b> • ${arr.length} ${arr.length === 1 ? 'foto' : 'foto'}</div><div class="sgrid">${arr.map((ph, i) => `<div class="sph"><img src="${puUrl(ph)}" alt=""><span class="badge ${k === 'a' ? 'a' : ''}">${KN[k]}</span><button type="button" class="xbtn" data-act="rmsolo" data-k="${k}" data-i="${i}" aria-label="Rimuovi">✕</button></div>`).join('')}</div>` : ''; }).join('');
+}
+const redrawSolo = () => { const e = $('#solo'); if (e) e.innerHTML = soloHtml(); };
 const redrawPairs = () => { $('#pairs').innerHTML = pairsHtml(); };
 const draftJob = () => { const d = S.draft; return { workers: d.workers, hours: d.hours, rate: d.rate || 0, basis: jobBasis(d), crew: d.crew, expenses: d.expenses || [] }; };
 const jobBasis = d => { const cb = (compOf(d.client) || {}).basis || 'worker'; return d.flat ? 'flat' : cb === 'flat' ? 'worker' : cb; };
@@ -456,8 +493,16 @@ VIEWS.form = () => {
       ${S.sites.length ? `<label class="f">Condominio / sede (facoltativo)</label><select class="in" data-f="siteUid"><option value="">— nessuno —</option>${S.sites.map(x => `<option value="${x.uid}" ${x.uid === d.siteUid ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
       <label class="f">Indirizzo / luogo</label>
       <input class="in" data-f="location" value="${esc(d.location)}" placeholder="Es: Via Roma 12, interno 3">
-      <div class="two"><div><label class="f">Stato del lavoro</label><select class="in" data-f="status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${k === d.status ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div><label class="f">Orario (facoltativo)</label><input class="in" type="time" data-f="time" value="${esc(d.time)}"></div></div>
+      <label class="f">Stato del lavoro</label><select class="in" data-f="status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${k === d.status ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <div class="two"><div><label class="f">Dalle ore (facoltativo)</label><input class="in" type="time" data-f="time" value="${esc(d.time)}"></div>
+      <div><label class="f">Alle ore (facoltativo)</label><input class="in" type="time" data-f="timeEnd" value="${esc(d.timeEnd)}"></div></div>
+    </div>
+    <div class="card priv"><h2>Contatto sul posto <small>privato • non nel PDF</small></h2>
+      <label class="f">Nome del proprietario / referente</label><input class="in" data-f="ownerName" value="${esc(d.ownerName)}" placeholder="Es: Signora Rossi">
+      <div class="two"><div><label class="f">Telefono</label><input class="in" inputmode="tel" data-f="ownerPhone" value="${esc(d.ownerPhone)}" placeholder="+39 ..."></div>
+      <div><label class="f">Piano / interno</label><input class="in" data-f="floor" value="${esc(d.floor)}" placeholder="Es: 3° piano, int. 7"></div></div>
+      <label class="f">Screenshot del messaggio (facoltativo)</label>
+      <div id="msgbox">${msgHtml()}</div>
     </div>
     <div class="card"><h2>Operatori e ore</h2>
       <div class="rowb" style="margin-bottom:14px"><div><b class="nm">Mostra nel PDF</b><div class="meta" id="hrs-meta">${d.showHours === false ? 'Nascosti: il cliente non vede operatori e ore' : 'Visibili nel rapporto'}</div></div><button type="button" class="switch ${d.showHours === false ? '' : 'on'}" id="hrs-sw" data-act="swhours" aria-label="Mostra operatori e ore nel PDF"></button></div>
@@ -480,7 +525,7 @@ VIEWS.form = () => {
       <button type="button" class="btn sec addpair" data-act="addcrew">${ic('plus')} Aggiungi operatore</button>
       <button type="button" class="chip" style="margin-top:10px" data-act="quickworker">+ Crea un nuovo operatore</button>
     </div>
-    <div class="card"><h2>Foto prima / dopo</h2>
+    <div class="card"><h2>Foto prima e dopo, a coppie <small>facoltativo</small></h2>
       <div class="hint">Seleziona <b>più foto insieme</b> dalla galleria. Poi sistema gli abbinamenti con le frecce ▲ ▼ così ogni foto PRIMA ha di fronte la sua foto DOPO.</div>
       <div class="bulk">
         <label class="btn sec">${ic('imgs')}Aggiungi foto PRIMA<input type="file" accept="image/*" multiple data-bulk="b"></label>
@@ -488,6 +533,14 @@ VIEWS.form = () => {
       </div>
       <div id="pairs">${pairsHtml()}</div>
       <button type="button" class="btn sec addpair" data-act="addpair">${ic('plus')} Aggiungi coppia vuota</button>
+    </div>
+    <div class="card"><h2>Foto singole <small>facoltativo</small></h2>
+      <div class="hint">Foto <b>solo PRIMA</b> o <b>solo DOPO</b>, senza abbinamento: nel PDF compaiono in sezioni separate. Puoi usare le coppie, le foto singole o tutte e due.</div>
+      <div class="bulk">
+        <label class="btn sec">${ic('imgs')}Solo PRIMA<input type="file" accept="image/*" multiple data-solo="b"></label>
+        <label class="btn gold">${ic('imgs')}Solo DOPO<input type="file" accept="image/*" multiple data-solo="a"></label>
+      </div>
+      <div id="solo">${soloHtml()}</div>
     </div>
     <div class="card"><h2>Video <small>facoltativo • online</small></h2>
       ${cloudCfg() ? `<label class="btn sec fl">${ic('imgs')} Aggiungi video<input type="file" accept="video/*" multiple data-video></label>
@@ -511,12 +564,17 @@ VIEWS.detail = () => {
       <div><small>N. fattura</small><b>${pad(j.no || 0, 4)}</b></div>
       <div><small>Data</small><b>${esc(fmtDate(j.date))}</b></div>
       <div><small>Servizio</small><b>${esc(j.service)}</b></div>
-      <div class="full"><small>Luogo</small><b>${esc(j.location || '—')}</b></div>
+      <div class="full"><small>Luogo</small><b>${j.location ? mapLink(j.location) : '—'}</b></div>
+      ${j.time ? `<div class="full"><small>Orario</small><b>${esc(j.time)}${j.timeEnd ? ' – ' + esc(j.timeEnd) : ''}</b></div>` : ''}
       <div><small>Operatori</small><b>${wTxt(j.workers)}</b></div>
       <div><small>Ore</small><b>${hTxt(j.hours)}</b></div>
       <div class="full dark"><small>Totale ore di lavoro</small><b>${nf(j.workers * j.hours)} ore di lavoro</b></div>
-      ${j.notes ? `<div class="full"><small>Note</small><b style="font-weight:600;color:var(--ink)">${esc(j.notes).replace(/\n/g, '<br>')}</b></div>` : ''}
+      ${j.notes ? `<div class="full"><small>Note</small><b style="font-weight:600;color:var(--ink)">${linkText(j.notes).replace(/\n/g, '<br>')}</b></div>` : ''}
     </div></div>
+    ${j.ownerName || j.ownerPhone || j.floor || j.msgShot ? `<div class="card priv"><h2>Contatto sul posto <small>privato • non nel PDF</small></h2>
+      ${j.ownerName ? `<div class="li slim"><div><small>Referente</small><b>${esc(j.ownerName)}</b></div>${j.floor ? `<div class="amt"><small>Piano / interno</small><b>${esc(j.floor)}</b></div>` : ''}</div>` : j.floor ? `<div class="li slim"><div><small>Piano / interno</small><b>${esc(j.floor)}</b></div></div>` : ''}
+      ${j.ownerPhone ? `<a class="btn gold addpair" data-act="link" href="${esc(telHref(j.ownerPhone))}" style="text-decoration:none;margin-top:10px">${esc(j.ownerPhone)} • Chiama</a>` : ''}
+      ${j.msgShot ? (() => { const u = track(j.msgShot); return `<div class="meta" style="margin:12px 0 6px">Messaggio ricevuto</div><div class="msgp" data-act="zoom" data-src="${u}" style="cursor:zoom-in"><img src="${u}" alt=""></div>`; })() : ''}</div>` : ''}
     <div class="card"><h2>Stato e incasso</h2>
       <div class="chips tight" style="flex-wrap:wrap;overflow:visible">${Object.entries(STATUS).map(([k, l]) => `<button class="chip ${j.status === k ? 'on' : ''}" data-act="setstatus" data-v="${k}">${l}</button>`).join('')}</div>
       ${isPlanned(j) ? '<div class="hint" style="margin-top:10px">Lavoro pianificato: non conta ancora in incassi, ore e saldi degli operatori. Passa a “In corso” o “Finito” quando lo esegui.</div>' : ''}
@@ -532,7 +590,8 @@ VIEWS.detail = () => {
       ${j.crew.map(c => `<div class="li slim"><div><b>${esc((workerOf(c.wid) || { name: 'Operatore eliminato' }).name)}</b></div><div class="amt"><b>${eur(c.hours * c.rate)}</b><small>${nf(c.hours)} h × ${eur(c.rate)}</small></div></div>`).join('')}</div>` : ''}
     ${j.videos.length ? `<div class="card"><h2>Video online</h2>${j.videos.map(v => `<div class="li slim"><div style="min-width:0"><b>${esc(v.name)}</b><small>${mb(v.size || 0)}</small></div><div class="amt"><a class="lnk" href="${esc(v.url)}" target="_blank" rel="noopener">Guarda</a> <a class="lnk" href="${esc(dlUrl(v.url))}" target="_blank" rel="noopener">Scarica</a></div></div>`).join('')}</div>` : ''}
     <div class="card"><h2>Foto prima / dopo</h2>
-      ${j.pairs.length ? j.pairs.map(p => `<div class="dpair">${side(p.b, 'b')}${side(p.a, 'a')}</div>`).join('') : '<div style="color:var(--mu);font-size:14px">Nessuna foto</div>'}
+      ${j.pairs.length ? j.pairs.map(p => `<div class="dpair">${side(p.b, 'b')}${side(p.a, 'a')}</div>`).join('') : (j.sb.length || j.sa.length ? '' : '<div style="color:var(--mu);font-size:14px">Nessuna foto</div>')}
+      ${['b', 'a'].map(k => { const arr = j[k === 'b' ? 'sb' : 'sa']; return arr.length ? `<div class="meta" style="margin:10px 0 6px"><b>Solo ${KN[k]}</b> • ${arr.length}</div><div class="sgrid">${arr.map(ph => { const u = track(ph); return `<div class="sph" data-act="zoom" data-src="${u}" style="cursor:zoom-in"><img src="${u}" alt=""><span class="badge ${k === 'a' ? 'a' : ''}">${KN[k]}</span></div>`; }).join('')}</div>` : ''; }).join('')}
     </div>
     <div class="card"><div class="rowb"><div><b class="nm">Operatori e ore nel PDF</b><div class="meta">${j.showHours ? 'Visibili nel rapporto' : 'Nascosti: il cliente non li vede'}</div></div><button class="switch ${j.showHours ? 'on' : ''}" data-act="hourstoggle" aria-label="Operatori e ore nel PDF"></button></div></div>
     <div class="card"><div class="rowb"><div><b class="nm">Link online nel PDF</b><div class="meta">${cloudCfg() ? 'Pulsanti “Guarda online” e “Scarica” per foto e video' : 'Non ancora configurato'}</div></div>
@@ -575,6 +634,53 @@ VIEWS.report = () => {
     <div class="note">I lavori pianificati (Nuovo / Concordato) non sono conteggiati. Utile netto = fatturato − costo operatori − spese.</div></div>` + navHtml();
 };
 
+/* ====== RAPPORTO DEL PERIODO (PDF per l'azienda) ====== */
+const periodJobs = () => { const r = S.pr; return S.jobs.filter(j => !isPlanned(j) && (!r.co || j.client === r.co) && (!r.from || j.date >= r.from) && (!r.to || j.date <= r.to)).sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || '') || a.id - b.id); };
+const vatCalc = js => { const imp = js.reduce((a, j) => a + Math.round(revenue(j) * 100), 0), iva = Math.round(imp * 0.22); return { imp: imp / 100, iva: iva / 100, tot: (imp + iva) / 100 }; };
+VIEWS.prep = () => {
+  const r = S.pr, js = periodJobs(), hrs = js.reduce((a, j) => a + j.workers * j.hours, 0), v = vatCalc(js);
+  return topbar('Rapporto del periodo') + `<div class="wrap">
+    <div class="hint">Un PDF con <b>tutti i lavori</b> di un’azienda in un periodo (indirizzo, orario, ore), senza foto. Perfetto da inviare a fine mese.</div>
+    <div class="card"><h2>Azienda e periodo</h2>
+      <label class="f">Azienda</label><select class="in" data-pr="co"><option value="">Tutte le aziende</option>${S.companies.map(c => `<option ${c.name === r.co ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      <div class="two"><div><label class="f">Dal giorno</label><input class="in" type="date" data-pr="from" value="${esc(r.from)}"></div><div><label class="f">Al giorno</label><input class="in" type="date" data-pr="to" value="${esc(r.to)}"></div></div>
+      <div class="chips tight">${[['month', 'Questo mese'], ['lastmonth', 'Mese scorso'], ['all', 'Tutto']].map(([k, l]) => `<button class="chip" data-act="prpreset" data-k="${k}">${l}</button>`).join('')}</div>
+    </div>
+    <div class="card"><h2>Prezzo</h2>
+      <div class="rowb"><div><b class="nm">Mostra il prezzo</b><div class="meta">${r.price ? 'Il prezzo di ogni lavoro appare nel PDF' : 'Nascosto: solo indirizzi, orari e ore'}</div></div><button type="button" class="switch ${r.price ? 'on' : ''}" data-act="prtoggle" data-k="price" aria-label="Mostra il prezzo"></button></div>
+      ${r.price ? `<div class="rowb" style="margin-top:14px"><div><b class="nm">Aggiungi IVA 22%</b><div class="meta">${r.iva ? 'Imponibile, IVA e Totale sotto al prezzo' : 'Solo il prezzo, senza IVA'}</div></div><button type="button" class="switch ${r.iva ? 'on' : ''}" data-act="prtoggle" data-k="iva" aria-label="Aggiungi IVA"></button></div>
+      <div class="minis q"><div><small>Imponibile</small><b>${eur(v.imp)}</b></div><div><small>${r.iva ? 'IVA 22%' : 'IVA'}</small><b>${r.iva ? eur(v.iva) : '—'}</b></div></div>` : ''}
+    </div>
+    <div class="minis q"><div><small>Lavori nel periodo</small><b>${js.length}</b></div><div><small>Ore di lavoro</small><b>${nf(hrs)}</b></div></div>
+    <div class="note">Sono esclusi i lavori pianificati (Nuovo / Concordato). I lavori con “operatori e ore nascosti” mostrano solo l’indirizzo.</div>
+  </div><div class="bbar"><button class="btn gold" data-act="prpdf">${ic('send')} Crea PDF e invia</button></div>`;
+};
+async function makePeriodPdf(js, r) {
+  const base = await pdfBase({}), per = r.from || r.to ? `${r.from ? fmtD(r.from) : '…'} – ${r.to ? fmtD(r.to) : '…'}` : 'Tutto il periodo', items = [], hrs = js.filter(j => j.showHours !== false).reduce((a, j) => a + j.workers * j.hours, 0), who = r.co || 'Tutte le aziende';
+  items.push({ k: 'title', t: 'Lavori eseguiti', h: TT_, need: TT_ + TH_ + JR_ }, { k: 'thead', c: r.price ? 'jp' : 'j', h: TH_ });
+  if (js.length) js.forEach((j, i) => items.push({ k: 'jrow', r: j, i, pr: r.price, h: JR_ })); else items.push({ k: 'none', t: 'Nessun lavoro nel periodo', h: 70 });
+  items.push({ k: 'tot', t: [['Lavori', String(js.length)], ['Ore di lavoro', nf(hrs)]], h: 84 });
+  if (r.price) { const v = vatCalc(js); items.push({ k: 'gap', h: 10 }, r.iva ? { k: 'sumbox', rows: [['Imponibile', eur(v.imp)], ['IVA 22%', eur(v.iva)], ['Totale', eur(v.tot), true]], h: 214 } : { k: 'sumbox', rows: [['Totale', eur(v.imp), true]], h: 84 }); }
+  return renderFlowPdf({ ...base, items, title: 'Rapporto dei lavori', right: per, contRight: `${who} • ${per}`, startY: 685, drawTop: x => {
+    infoCard(x, M, 385, PW - 2 * M, 110, 'Azienda', who, false);
+    const cw = (PW - 2 * M - 40) / 3;
+    infoCard(x, M, 515, cw, 124, 'Periodo', per, false); infoCard(x, M + cw + 20, 515, cw, 124, 'Lavori', String(js.length), false); infoCard(x, M + 2 * (cw + 20), 515, cw, 124, 'Ore di lavoro', nf(hrs), false);
+  } });
+}
+async function openPeriodPdf() {
+  const js = periodJobs(), r = { ...S.pr };
+  if (!js.length) return toast('Nessun lavoro nel periodo scelto');
+  $('#modal').innerHTML = `<div class="modal"><div class="load"><div class="spin"></div>Preparazione del rapporto...</div></div>`;
+  history.pushState({ v: 'modal' }, '');
+  try {
+    const { jpegs, pdf } = await makePeriodPdf(js, r);
+    const urls = jpegs.map(p => URL.createObjectURL(p.blob)); S.mUrls = urls;
+    const nm = r.co ? safeName(r.co) : 'Tutte', rg = `${r.from || 'inizio'}_${r.to || 'oggi'}`;
+    S.pdf = { blob: pdf, name: `Rapporto-${nm}-${rg}.pdf`, alt: `Rapporto-${(r.co || 'Tutte').replace(/[^A-Za-z0-9]+/g, '') || 'x'}-${rg}.pdf` };
+    pdfModal(urls, 'Anteprima rapporto');
+  } catch (e) { console.error(e); closeModal(); toast('Problema nella creazione del rapporto, riprova'); }
+}
+
 /* ====== CONDOMINI / SEDI ====== */
 VIEWS.sites = () => {
   const q = lc(S.sq || ''), l = S.sites.filter(x => !q || lc(x.name + ' ' + x.address + ' ' + x.manager).includes(q));
@@ -590,9 +696,9 @@ VIEWS.site = () => {
   return topbar(x.id ? 'Condominio' : 'Nuovo condominio') + `<div class="wrap">
   <div class="card"><h2>Dati</h2>
     <label class="f">Nome condominio / sede</label><input class="in" data-o="sd" data-k="name" value="${esc(x.name)}" placeholder="Es: Condominio Aurora">
-    <label class="f">Indirizzo</label><input class="in" data-o="sd" data-k="address" value="${esc(x.address)}" placeholder="Via, numero, città">
+    <label class="f">Indirizzo</label><input class="in" data-o="sd" data-k="address" value="${esc(x.address)}" placeholder="Via, numero, città">${x.address ? `<div class="meta">${mapLink(x.address, 'Apri in Google Maps')}</div>` : ''}
     <div class="two"><div><label class="f">Amministratore</label><input class="in" data-o="sd" data-k="manager" value="${esc(x.manager)}"></div>
-    <div><label class="f">Telefono</label><input class="in" inputmode="tel" data-o="sd" data-k="phone" value="${esc(x.phone)}"></div></div>
+    <div><label class="f">Telefono</label><input class="in" inputmode="tel" data-o="sd" data-k="phone" value="${esc(x.phone)}">${x.phone ? `<div class="meta">${telLink(x.phone)}</div>` : ''}</div></div>
     <div class="two"><div><label class="f">N. appartamenti</label><input class="in" type="number" inputmode="numeric" data-o="sd" data-k="apts" data-t="n" value="${x.apts || ''}"></div>
     <div><label class="f">Azienda (facoltativo)</label><select class="in" data-o="sd" data-k="client"><option value="">—</option>${S.companies.map(c => `<option ${c.name === x.client ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div></div>
     <label class="f">Giorni di ritiro sacchi (Giro Sacchi)</label>
@@ -615,7 +721,7 @@ const dayJobs = ds => S.jobs.filter(j => j.date === ds).sort((a, b) => (a.time |
 const crewNames = j => (j.crew || []).map(c => (workerOf(c.wid) || {}).name).filter(Boolean);
 const dayPlanText = ds => {
   const js = dayJobs(ds), d = new Date(ds + 'T00:00:00');
-  const lines = js.map(j => `• ${j.time ? j.time + ' – ' : ''}${j.location || j.service}${j.location ? ' (' + j.service + ')' : ''}${crewNames(j).length ? ' — ' + crewNames(j).join(', ') : ''}`);
+  const lines = js.map(j => `• ${j.time ? j.time + (j.timeEnd ? '–' + j.timeEnd : '') + ' – ' : ''}${j.location || j.service}${j.floor ? ', ' + j.floor : ''}${j.location ? ' (' + j.service + ')' : ''}${crewNames(j).length ? ' — ' + crewNames(j).join(', ') : ''}`);
   const bags = S.sites.filter(x => (x.bagDays || []).includes(d.getDay())).map(x => `🗑 Sacchi: ${x.name}${x.address ? ' – ' + x.address : ''}`);
   return `${cfgName()} — Programma ${DAYS_L[d.getDay()]} ${fmtD(ds)}\n` + [...lines, ...bags].join('\n');
 };
@@ -624,7 +730,7 @@ VIEWS.agenda = () => {
   const a = S.ag || weekStart(todayStr()), days = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(a, i)), t = todayStr();
   const body = days.map(ds => { const d = new Date(ds + 'T00:00:00'), js = dayJobs(ds), bags = S.sites.filter(x => (x.bagDays || []).includes(d.getDay()));
     return `<div class="ag ${ds === t ? 'today' : ''}"><div class="agh"><b>${DAYS_L[d.getDay()]} <span>${fmtD(ds).slice(0, 5)}</span></b><span>${js.length || bags.length ? `<button class="chip" data-act="sharedday" data-d="${ds}">${ic('send')}</button>` : ''}<button class="chip on" data-act="newappt" data-d="${ds}">+</button></span></div>
-    ${js.map(j => `<div class="li slim click ${isPlanned(j) ? 'plan' : ''}" data-act="open" data-id="${j.id}"><div><b>${j.time ? esc(j.time) + ' • ' : ''}${esc(j.client)}</b><div class="meta">${esc(j.location || j.service)}${crewNames(j).length ? ' • ' + esc(crewNames(j).join(', ')) : ''}</div></div>${stTag(j) || `<span class="tag">${esc(STATUS[j.status])}</span>`}</div>`).join('')}
+    ${js.map(j => `<div class="li slim click ${isPlanned(j) ? 'plan' : ''}" data-act="open" data-id="${j.id}">${j.thumb ? `<img class="clogo" src="${j.thumb}" alt="" style="object-fit:cover">` : ''}<div style="flex:1;min-width:0"><b>${j.time ? esc(j.time) + (j.timeEnd ? '–' + esc(j.timeEnd) : '') + ' • ' : ''}${esc(j.client)}</b><div class="meta">${j.location ? mapLink(j.location) : esc(j.service)}${j.floor ? ' • ' + esc(j.floor) : ''}${crewNames(j).length ? ' • ' + esc(crewNames(j).join(', ')) : ''}</div>${j.ownerName || j.ownerPhone ? `<div class="meta">${esc(j.ownerName)} ${telLink(j.ownerPhone)}</div>` : ''}</div>${stTag(j) || `<span class="tag">${esc(STATUS[j.status])}</span>`}</div>`).join('')}
     ${bags.map(x => `<div class="li slim bag" data-act="site" data-id="${x.id}"><div><b>🗑 Giro Sacchi</b><div class="meta">${esc(x.name)}${x.address ? ' • ' + esc(x.address) : ''}</div></div></div>`).join('')}
     ${js.length || bags.length ? '' : '<div class="meta" style="padding:4px 0">Libero</div>'}</div>`; }).join('');
   return topbar('Agenda') + `<div class="wrap"><div class="agnav"><button class="chip" data-act="agprev">‹</button><b>${fmtD(a).slice(0, 5)} – ${fmtD(days[6]).slice(0, 5)}</b><button class="chip" data-act="agnext">›</button><button class="chip" data-act="agtoday">Oggi</button></div>${body}
@@ -638,6 +744,7 @@ VIEWS.more = () => {
     <div class="card click" data-act="goagenda"><div class="rowb"><div><b class="nm">Agenda</b><div class="meta">Appuntamenti della settimana e Giro Sacchi</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="gosites"><div class="rowb"><div><b class="nm">Condomini e sedi</b><div class="meta">${S.sites.length} salvati • amministratore, accessi, sacchi</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="goincassi"><div class="rowb"><div><b class="nm">Da incassare</b><div class="meta">Fatture e pagamenti in sospeso</div></div>${ic('chev')}</div></div>
+    <div class="card click" data-act="goprep"><div class="rowb"><div><b class="nm">Rapporto del periodo (PDF)</b><div class="meta">Tutti i lavori da giorno a giorno, con prezzo e IVA opzionali</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="goreport"><div class="rowb"><div><b class="nm">Report e utile</b><div class="meta">Mese per mese: incassi, costi, utile netto</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="settings"><div class="rowb"><div><b class="nm">Dati della tua azienda</b><div class="meta">Nome, logo e telefono nel rapporto PDF</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="gocloud"><div class="rowb"><div><b class="nm">Link online per foto e video</b><div class="meta">${cloudCfg() ? 'Collegato ✓ — attivo nei PDF' : 'Non configurato'}</div></div>${ic('chev')}</div></div>
@@ -675,7 +782,7 @@ async function buildBackup() {
   const [jobs, companies, workers, entries, payments, sites] = (await Promise.all(STORES.map(raw)));
   const blobs = []; let off = 0;
   const ref = b => { if (!b) return null; const r = { o: off, l: b.size, t: b.type }; blobs.push(b); off += b.size; return r; };
-  const jobsOut = jobs.map(normJob).map(j => ({ ...j, pairs: j.pairs.map(p => ({ b: ref(p.b), a: ref(p.a) })) }));
+  const jobsOut = jobs.map(normJob).map(j => ({ ...j, pairs: j.pairs.map(p => ({ b: ref(p.b), a: ref(p.a) })), sb: (j.sb || []).map(ref), sa: (j.sa || []).map(ref), msgShot: ref(j.msgShot) }));
   const meta = { v: 1, created: Date.now(), cfg: getCfg(), jobs: jobsOut, companies, workers, entries, sites, payments: payments.map(p => ({ ...p, file: ref(p.file) })) };
   const json = new TextEncoder().encode(JSON.stringify(meta));
   const head = new Uint8Array(12); head.set(new TextEncoder().encode('CLBK0001'), 0); new DataView(head.buffer).setUint32(8, json.length, true);
@@ -718,6 +825,7 @@ async function restoreBackup(file) {
     const ex = have.jobs.get(j.uid); if (ex) { jmap[j.id] = ex.id; continue; }
     const o = { ...j }; delete o.id; o.pairs = [];
     for (const p of j.pairs || []) o.pairs.push({ b: await blobOf(p.b), a: await blobOf(p.a) });
+    o.sb = []; for (const r of j.sb || []) o.sb.push(await blobOf(r)); o.sa = []; for (const r of j.sa || []) o.sa.push(await blobOf(r)); o.msgShot = j.msgShot ? await blobOf(j.msgShot) : null;
     o.crew = (j.crew || []).map(c => ({ ...c, wid: wmap[c.wid] ?? c.wid }));
     jmap[j.id] = await putRec('jobs', o); cnt.jobs++;
   }
@@ -774,7 +882,7 @@ async function makeZip(files) {
 const zipKey = async (k, fps) => { const h = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(fps.join('|'))); return `zip:${k}:` + [...new Uint8Array(h)].slice(0, 6).map(b => b.toString(16).padStart(2, '0')).join(''); };
 async function zipKeys(job) {
   const out = {};
-  for (const k of ['b', 'a']) { const bl = job.pairs.map(p => p[k]).filter(Boolean); if (bl.length) out[k] = { blobs: bl, key: await zipKey(k, await Promise.all(bl.map(fp))) }; }
+  for (const k of ['b', 'a']) { const bl = [...job.pairs.map(p => p[k]), ...(job[k === 'b' ? 'sb' : 'sa'] || [])].filter(Boolean); if (bl.length) out[k] = { blobs: bl, key: await zipKey(k, await Promise.all(bl.map(fp))) }; }
   return out;
 }
 async function ensureZips(job, status) {
@@ -797,7 +905,8 @@ async function ensureZips(job, status) {
 const setLoad = (txt, pct) => { const l = $('#modal .load'); if (l) l.innerHTML = `<div class="spin"></div>${esc(txt)}${pct != null ? `<div class="bar big"><i style="width:${pct}%"></i></div>` : ''}`; };
 async function ensureUploads(job, status) {
   const ups = job.uploads = job.uploads || {}, todo = [];
-  for (const p of job.pairs) for (const k of ['b', 'a']) if (p[k]) { const f = await fp(p[k]); if (!ups[f] && !todo.some(t => t[1] === f)) todo.push([p[k], f, k]); }
+  const srcs = []; job.pairs.forEach(p => { if (p.b) srcs.push([p.b, 'b']); if (p.a) srcs.push([p.a, 'a']); }); (job.sb || []).forEach(b => srcs.push([b, 'b'])); (job.sa || []).forEach(b => srcs.push([b, 'a']));
+  for (const [bl, k] of srcs) { const f = await fp(bl); if (!ups[f] && !todo.some(t => t[1] === f)) todo.push([bl, f, k]); }
   let failed = 0, err = '';
   for (let i = 0; i < todo.length; i++) {
     status(`Caricamento foto ${i + 1} di ${todo.length}...`, Math.round(i / todo.length * 100));
@@ -943,7 +1052,7 @@ function workerSummary(w) {
 }
 
 /* ====== Eventi ====== */
-const newJobDraft = () => ({ status: 'done', due: '', received: 0, expenses: [], siteUid: '', time: '', showHours: true, flat: false, serviceOther: '', client: S.f.company !== 'all' ? S.f.company : '', date: todayStr(), location: '', service: SERVICES[0], workers: 2, hours: 4, notes: '', pairs: [], rate: 0, crew: [], videos: [], uploads: {} });
+const newJobDraft = () => ({ ownerName: '', ownerPhone: '', floor: '', timeEnd: '', msgShot: null, sb: [], sa: [], status: 'done', due: '', received: 0, expenses: [], siteUid: '', time: '', showHours: true, flat: false, serviceOther: '', client: S.f.company !== 'all' ? S.f.company : '', date: todayStr(), location: '', service: SERVICES[0], workers: 2, hours: 4, notes: '', pairs: [], rate: 0, crew: [], videos: [], uploads: {} });
 function applyCompanyRate() {
   const d = S.draft, c = compOf(d.client);
   if (c && !d.flatTouched && !d.id) d.flat = c.basis === 'flat';
@@ -964,6 +1073,14 @@ document.addEventListener('click', async e => {
     else if (a === 'cfilter') { S.f.company = d.v; redrawHome(); }
     else if (a === 'resetf') { S.f = { q: '', n: '', st: 'all', from: '', to: '', company: 'all' }; render(); }
     else if (a === 'open') go('detail', { job: S.jobs.find(j => j.id == d.id) });
+    else if (a === 'goprep') go('prep', { pr: { co: '', from: presetRange('month')[0], to: todayStr(), price: false, iva: false } });
+    else if (a === 'compreport') go('prep', { pr: { co: S.cd.oldName || S.cd.name, from: presetRange('month')[0], to: todayStr(), price: false, iva: false } });
+    else if (a === 'prpreset') { const [f, t] = presetRange(d.k); S.pr.from = f; S.pr.to = t; render(); }
+    else if (a === 'prtoggle') { S.pr[d.k] = !S.pr[d.k]; if (!S.pr.price) S.pr.iva = false; render(); }
+    else if (a === 'prpdf') await openPeriodPdf();
+    else if (a === 'link') { /* link normale: apre Maps o la chiamata */ }
+    else if (a === 'rmmsg') { S.draft.msgShot = null; redrawMsg(); }
+    else if (a === 'rmsolo') { S.draft[d.k === 'b' ? 'sb' : 'sa'].splice(+d.i, 1); redrawSolo(); }
     else if (a === 'fst') { S.f.st = d.v; render(); }
     else if (a === 'goagenda') go('agenda', { ag: weekStart(todayStr()) });
     else if (a === 'goincassi') go('incassi');
@@ -986,7 +1103,7 @@ document.addEventListener('click', async e => {
     else if (a === 'setflat') { S.draft.flat = d.v === '1'; S.draft.flatTouched = true; const pb = $('#f-pricebox'); if (pb) pb.innerHTML = priceHtml(); updateSums(); }
     else if (a === 'swhours') { S.draft.showHours = S.draft.showHours === false; $('#hrs-sw').classList.toggle('on', S.draft.showHours); $('#hrs-meta').textContent = S.draft.showHours ? 'Visibili nel rapporto' : 'Nascosti: il cliente non vede operatori e ore'; }
     else if (a === 'hourstoggle') { const rec = await getRec('jobs', S.job.id); rec.showHours = rec.showHours === false; await putRec('jobs', rec); await load(); S.job = S.jobs.find(j => j.id === rec.id) || S.job; render(); toast(rec.showHours ? 'Operatori e ore visibili nel PDF' : 'Operatori e ore nascosti nel PDF'); }
-    else if (a === 'edit') go('form', { draft: { ...S.job, rateTouched: true, flat: S.job.basis === 'flat', flatTouched: true, expenses: S.job.expenses.map(x => ({ ...x })), service: SERVICES.includes(S.job.service) ? S.job.service : 'Altro', serviceOther: SERVICES.includes(S.job.service) ? '' : S.job.service, pairs: S.job.pairs.map(p => ({ b: p.b, a: p.a })), crew: S.job.crew.map(c => ({ ...c })), videos: S.job.videos.map(v => ({ ...v })), uploads: { ...S.job.uploads } } });
+    else if (a === 'edit') go('form', { draft: { ...S.job, rateTouched: true, flat: S.job.basis === 'flat', flatTouched: true, expenses: S.job.expenses.map(x => ({ ...x })), service: SERVICES.includes(S.job.service) ? S.job.service : 'Altro', serviceOther: SERVICES.includes(S.job.service) ? '' : S.job.service, pairs: S.job.pairs.map(p => ({ b: p.b, a: p.a })), sb: (S.job.sb || []).slice(), sa: (S.job.sa || []).slice(), crew: S.job.crew.map(c => ({ ...c })), videos: S.job.videos.map(v => ({ ...v })), uploads: { ...S.job.uploads } } });
     else if (a === 'pickclient') { S.draft.client = d.v; $('#f-client').value = d.v; applyCompanyRate(); }
     else if (a === 'step') {
       const f = d.f, dl = parseFloat(d.d), min = f === 'workers' ? 1 : 0.5;
@@ -1020,8 +1137,11 @@ document.addEventListener('click', async e => {
     else if (a === 'savecfg') { setCfg(S.cfgDraft); S.cfgDraft = null; toast('Salvato'); if (S.stack.length) goBack(); else go('home', {}, 'root'); }
     else if (a === 'rmlogo') { S.cfgDraft.logo = ''; render(); }
     /* aziende */
-    else if (a === 'newcompany') go('company', { cd: { name: '', rate: 0, basis: 'worker', note: '' } });
-    else if (a === 'company') { const c = S.companies.find(x => x.id == d.id); go('company', { cd: { ...c, oldName: c.name } }); }
+    else if (a === 'newcompany') go('company', { cd: { name: '', rate: 0, basis: 'worker', note: '', logo: '', contacts: [], office: '', warehouse: '', piva: '', cf: '', pec: '', sdi: '' } });
+    else if (a === 'addcontact') { (S.cd.contacts = S.cd.contacts || []).push({ name: '', role: '', phone: '' }); $('#cts').innerHTML = ctsHtml(S.cd); }
+    else if (a === 'rmcontact') { S.cd.contacts.splice(+d.i, 1); $('#cts').innerHTML = ctsHtml(S.cd); }
+    else if (a === 'rmclogo') { S.cd.logo = ''; $('#clogo').innerHTML = clogoHtml(S.cd); }
+    else if (a === 'company') { const c = S.companies.find(x => x.id == d.id); go('company', { cd: { ...c, contacts: (c.contacts || []).map(x => ({ ...x })), oldName: c.name } }); }
     else if (a === 'savecomp') await saveCompany();
     else if (a === 'delcomp') {
       if (S.jobs.some(j => j.client === S.cd.oldName)) return toast('Questa azienda ha dei lavori registrati: non si può eliminare');
@@ -1086,6 +1206,7 @@ document.addEventListener('input', e => {
   if (ds.fn !== undefined) { S.f.n = el.value; redrawHome(); return; }
   if (ds.fq !== undefined) { S.f.q = el.value; redrawHome(); return; }
   if (ds.fd) { S.f[ds.fd] = el.value; redrawHome(); return; }
+  if (ds.ct !== undefined && S.cd) { const [i, k] = ds.ct.split(':'); if (S.cd.contacts[+i]) S.cd.contacts[+i][k] = el.value; return; }
   if (ds.f && S.draft) {
     const f = ds.f, v = el.value, numeric = ['workers', 'hours', 'rate'].includes(f);
     S.draft[f] = numeric ? (parseFloat(v) || 0) : v;
@@ -1127,6 +1248,7 @@ document.addEventListener('change', async e => {
   const el = e.target, ds = el.dataset;
   try {
     if (ds.rp) { S.rp[ds.rp] = el.value; render(); return; }
+    if (ds.pr && S.pr) { S.pr[ds.pr] = el.value; render(); return; }
     if (el.matches('[data-jrec],[data-jdue]') && S.job) {
       const rec = await getRec('jobs', S.job.id); normJob(rec);
       if (el.matches('[data-jrec]')) { rec.received = Math.max(0, num(el.value)); if (revenue(rec) > 0 && rec.received >= revenue(rec)) rec.status = 'paid'; else if (rec.status === 'paid') rec.status = 'sent'; }
@@ -1145,6 +1267,14 @@ document.addEventListener('change', async e => {
       S.pd.file = f.type.startsWith('image/') ? await resizeBlob(f, 1800, 0.85) : f; S.pd.fname = f.name || 'ricevuta'; S.pd.rurl = ''; render(); toast('Ricevuta allegata ✓');
     }
     else if (el.matches('input[data-video]') && el.files.length) { const fs = [...el.files]; el.value = ''; await addVideos(fs); }
+    else if (el.matches('input[data-clogo]') && el.files[0]) { const f = el.files[0]; el.value = ''; S.cd.logo = await blobToDataURL(await resizeBlob(f, 256, 0.9, 'image/png')); $('#clogo').innerHTML = clogoHtml(S.cd); }
+    else if (el.matches('input[data-msg]') && el.files[0]) { const f = el.files[0]; el.value = ''; S.draft.msgShot = await resizeBlob(f, 1400, 0.85); redrawMsg(); }
+    else if (el.matches('input[data-solo]') && el.files.length) {
+      const k = ds.solo, fs = [...el.files].sort((p, q) => (p.lastModified - q.lastModified) || p.name.localeCompare(q.name, undefined, { numeric: true })); el.value = ''; toast('Preparazione foto...');
+      const arr = S.draft[k === 'b' ? 'sb' : 'sa'];
+      for (const f of fs) { try { arr.push(await resizeBlob(f, 1800, 0.86)); } catch { toast('Foto non supportata'); } }
+      redrawSolo();
+    }
     else if (el.matches('input[data-bulk]') && el.files.length) {
       const fs = [...el.files].sort((p, q) => (p.lastModified - q.lastModified) || p.name.localeCompare(q.name, undefined, { numeric: true })), k = ds.bulk; el.value = ''; await addBulk(k, fs);
     }
@@ -1218,7 +1348,8 @@ async function saveJob() {
   if ((d.videos || []).some(v => !v.url && !v.err)) return toast('Attendi la fine del caricamento dei video');
   const crew = d.crew.filter(c => c.wid && c.hours > 0).map(c => ({ wid: c.wid, hours: c.hours, rate: c.rate || 0, ht: !!c.ht }));
   const pairs = d.pairs.filter(p => p.b || p.a).map(p => ({ b: p.b || null, a: p.a || null }));
-  const first = (pairs.find(p => p.a) || {}).a || (pairs.find(p => p.b) || {}).b;
+  const sb = (d.sb || []).slice(), sa = (d.sa || []).slice();
+  const first = (pairs.find(p => p.a) || {}).a || (pairs.find(p => p.b) || {}).b || sa[0] || sb[0] || d.msgShot || null;
   let comp = compOf(d.client);
   if (!comp) { comp = { uid: uid(), name: d.client, rate: d.flat ? 0 : d.rate || 0, basis: 'worker', note: '' }; comp.id = await putRec('companies', comp); }
   else if (!d.flat && !(comp.basis === 'flat') && !(comp.rate > 0) && d.rate > 0) { comp.rate = d.rate; await putRec('companies', comp); }
@@ -1231,7 +1362,7 @@ async function saveJob() {
     service: d.service === 'Altro' ? ((d.serviceOther || '').trim() || 'Altro') : d.service, showHours: d.showHours !== false, workers: Math.round(d.workers), hours: d.hours, notes: (d.notes || '').trim(),
     rate: d.rate || 0, basis: jobBasis(d), crew,
     videos: (d.videos || []).filter(v => v.url).map(v => ({ id: v.id, name: v.name, size: v.size, url: v.url })), uploads: d.uploads || {},
-    pairs, thumb: first ? await makeThumb(first) : '', created: d.created || Date.now()
+    pairs, sb, sa, ownerName: (d.ownerName || '').trim(), ownerPhone: (d.ownerPhone || '').trim(), floor: (d.floor || '').trim(), timeEnd: d.timeEnd || '', msgShot: d.msgShot || null, thumb: first ? await makeThumb(first) : '', created: d.created || Date.now()
   };
   const id = await putRec('jobs', job); job.id = d.id || id;
   await syncEntries(job);
@@ -1373,7 +1504,7 @@ function drawCell(x, X, Y, kind, has, num) {
   const before = kind === 'b', pw = 150, ph = 46;
   rr(x, X, Y, pw, ph, 23); x.fillStyle = before ? C.p : C.s; x.fill();
   T(x, before ? 'PRIMA' : 'DOPO', X + pw / 2, Y + ph / 2 + 2, 24, '700', before ? C.b : C.pd, 'center');
-  if (!before) T(x, 'Coppia ' + num, X + BW, Y + ph / 2 + 2, 24, '600', C.mu, 'right');
+  if (!before && num) T(x, 'Coppia ' + num, X + BW, Y + ph / 2 + 2, 24, '600', C.mu, 'right');
   const fy = Y + 56;
   rr(x, X, fy, BW, FH, 22); x.fillStyle = C.bd; x.fill();
   if (!has) { x.save(); x.setLineDash([12, 10]); x.lineWidth = 3; x.strokeStyle = C.s; rr(x, X + 10, fy + 10, BW - 20, FH - 20, 16); x.stroke(); x.restore(); T(x, 'Nessuna foto', X + BW / 2, fy + FH / 2, 26, '600', C.mu, 'center'); }
@@ -1420,9 +1551,9 @@ async function makePdf(job, opts = {}) {
   const cfg = getCfg(); await loadFonts();
   const logoImg = cfg.logo ? await loadImg(cfg.logo).catch(() => null) : null;
   const links = !!opts.links, ups = job.uploads || {}, vids = links ? (job.videos || []).filter(v => v.url) : [];
-  const P = job.pairs, pp = Math.ceil(P.length / 2), vp = Math.ceil(vids.length / VPP), n = 1 + pp + vp;
+  const P = job.pairs, SB = job.sb || [], SA = job.sa || [], pp = Math.ceil(P.length / 2), bp = Math.ceil(SB.length / 4), ap = Math.ceil(SA.length / 4), vp = Math.ceil(vids.length / VPP), n = 1 + pp + bp + ap + vp;
   const vthumbs = vids.length ? await getVidThumbs(vids) : [];
-  const zk = links ? await zipKeys(job) : {}, dl = { b: zk.b && ups[zk.b.key] ? { url: ups[zk.b.key], n: zk.b.blobs.length } : null, a: zk.a && ups[zk.a.key] ? { url: ups[zk.a.key], n: zk.a.blobs.length } : null, v: vids.length ? { n: vids.length, url: vids.length === 1 ? vids[0].url : '', page: 1 + pp } : null };
+  const zk = links ? await zipKeys(job) : {}, dl = { b: zk.b && ups[zk.b.key] ? { url: ups[zk.b.key], n: zk.b.blobs.length } : null, a: zk.a && ups[zk.a.key] ? { url: ups[zk.a.key], n: zk.a.blobs.length } : null, v: vids.length ? { n: vids.length, url: vids.length === 1 ? vids[0].url : '', page: 1 + pp + bp + ap } : null };
   const hasLinks = links && (vids.length > 0 || Object.keys(ups).length > 0);
   const pdfPages = [], prevs = [];
   for (let pi = 0; pi < n; pi++) {
@@ -1431,23 +1562,34 @@ async function makePdf(job, opts = {}) {
     x.fillStyle = C.c; x.fillRect(0, 0, PW, PH);
     const place = [], rects = [];
     if (pi === 0) drawFirst(x, job, cfg, logoImg, hasLinks, dl, rects);
-    else if (pi <= pp) {
+    else if (pi <= pp + bp + ap) {
       drawCont(x, job, cfg);
-      const y0 = drawSection(x, 190, 'Foto prima e dopo l’intervento');
-      for (let r = 0; r < 2; r++) {
-        const idx = (pi - 1) * 2 + r; if (idx >= P.length) break;
-        const Y = y0 + r * RH;
-        for (const [k, X] of [['b', M], ['a', M + BW + 40]]) {
-          const fy = drawCell(x, X, Y, k, !!P[idx][k], idx + 1);
-          if (P[idx][k]) {
-            place.push({ blob: P[idx][k], fx: X, fy });
-            const u = links ? ups[await fp(P[idx][k])] : null;
-            if (u) { drawPill(x, X, fy + FH + 8, 250, 'Guarda online', false); drawPill(x, X + 270, fy + FH + 8, 250, 'Scarica foto', true);
-              rects.push({ X, Y: fy + FH + 8, w: 250, h: LINKH, url: u }, { X: X + 270, Y: fy + FH + 8, w: 250, h: LINKH, url: dlUrl(u) }); }
+      const addPh = async (blob, X, fy) => {
+        place.push({ blob, fx: X, fy });
+        const u = links ? ups[await fp(blob)] : null;
+        if (u) { drawPill(x, X, fy + FH + 8, 250, 'Guarda online', false); drawPill(x, X + 270, fy + FH + 8, 250, 'Scarica foto', true);
+          rects.push({ X, Y: fy + FH + 8, w: 250, h: LINKH, url: u }, { X: X + 270, Y: fy + FH + 8, w: 250, h: LINKH, url: dlUrl(u) }); }
+      };
+      if (pi <= pp) {
+        const y0 = drawSection(x, 190, 'Foto prima e dopo l’intervento');
+        for (let r = 0; r < 2; r++) {
+          const idx = (pi - 1) * 2 + r; if (idx >= P.length) break;
+          const Y = y0 + r * RH;
+          for (const [k, X] of [['b', M], ['a', M + BW + 40]]) {
+            const fy = drawCell(x, X, Y, k, !!P[idx][k], idx + 1);
+            if (P[idx][k]) await addPh(P[idx][k], X, fy);
           }
         }
+      } else {
+        const isB = pi <= pp + bp, arr = isB ? SB : SA, base0 = (pi - 1 - pp - (isB ? 0 : bp)) * 4;
+        const y0 = drawSection(x, 190, isB ? 'Foto prima dell’intervento' : 'Foto dopo l’intervento');
+        for (let r = 0; r < 2; r++) for (let cI = 0; cI < 2; cI++) {
+          const idx = base0 + r * 2 + cI; if (idx >= arr.length) continue;
+          const X = cI ? M + BW + 40 : M, Y = y0 + r * RH, fy = drawCell(x, X, Y, isB ? 'b' : 'a', true, 0);
+          await addPh(arr[idx], X, fy);
+        }
       }
-    } else { const vi = pi - 1 - pp; rects.push(...drawVideoPage(x, job, cfg, vids.slice(vi * VPP, (vi + 1) * VPP), vi * VPP, vthumbs.slice(vi * VPP, (vi + 1) * VPP))); }
+    } else { const vi = pi - 1 - pp - bp - ap; rects.push(...drawVideoPage(x, job, cfg, vids.slice(vi * VPP, (vi + 1) * VPP), vi * VPP, vthumbs.slice(vi * VPP, (vi + 1) * VPP))); }
     x.fillStyle = C.s; x.fillRect(M, PH - 100, PW - 2 * M, 3);
     T(x, bizName(cfg) + (cfg.phone ? '  •  ' + cfg.phone : ''), M, PH - 58, 24, '600', C.mu);
     T(x, `Pagina ${pi + 1} di ${n}`, PW - M, PH - 58, 24, '600', C.mu, 'right');
@@ -1486,7 +1628,7 @@ function drawHead(x, cfg, logoImg, title, right) {
   T(x, title, M, 265, 46, '700', '#FFFFFF');
   T(x, right, PW - M, 265, fit(x, right, 420, 28, '600'), '600', C.s, 'right');
 }
-const HR_ = 64, PR_ = 78, TH_ = 56, TT_ = 84;
+const JR_ = 100, HR_ = 64, PR_ = 78, TH_ = 56, TT_ = 84;
 function flowSection(items, title, head, rows, none, tot) {
   items.push({ k: 'title', t: title, h: TT_, need: TT_ + TH_ + (rows.length ? 78 : 70) }, { k: 'thead', c: head, h: TH_ });
   if (rows.length) rows.forEach((r, i) => items.push({ k: head === 'p' ? 'prow' : head === 'c' ? 'crow' : 'hrow', r, i, h: head === 'p' ? PR_ : HR_ })); else items.push({ k: 'none', t: none, h: 70 });
@@ -1498,7 +1640,8 @@ function drawFlowItem(x, it, links, rects) {
   if (it.k === 'title') { rr(x, M, Y + 16, 10, 40, 5); x.fillStyle = C.s; x.fill(); T(x, it.t, M + 32, Y + 36, 36, '700', C.p); }
   else if (it.k === 'thead') {
     rr(x, M, Y, W, TH_ - 6, 14); x.fillStyle = C.p; x.fill(); const hy = Y + 25;
-    if (it.c === 'p') { T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Nota', M + 250, hy, 22, '700', C.b); T(x, 'Importo', M + 760, hy, 22, '700', C.b, 'right'); T(x, 'Ricevuta', M + W - 24, hy, 22, '700', C.b, 'right'); }
+    if (it.c === 'j' || it.c === 'jp') { const pr = it.c === 'jp'; T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Indirizzo e servizio', M + 190, hy, 22, '700', C.b); T(x, 'Orario', M + (pr ? 600 : 700), hy, 22, '700', C.b); T(x, 'Ore', M + (pr ? 860 : W - 24), hy, 22, '700', C.b, 'right'); if (pr) T(x, 'Prezzo', M + W - 24, hy, 22, '700', C.b, 'right'); }
+    else if (it.c === 'p') { T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Nota', M + 250, hy, 22, '700', C.b); T(x, 'Importo', M + 760, hy, 22, '700', C.b, 'right'); T(x, 'Ricevuta', M + W - 24, hy, 22, '700', C.b, 'right'); }
     else { T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Luogo', M + 250, hy, 22, '700', C.b); T(x, 'Ore', M + 790, hy, 22, '700', C.b, 'right'); T(x, 'Paga', M + 920, hy, 22, '700', C.b, 'right'); T(x, it.c === 'c' ? 'Coperto' : 'Totale', M + W - 24, hy, 22, '700', C.b, 'right'); }
   }
   else if (it.k === 'hrow' || it.k === 'crow') {
@@ -1516,6 +1659,17 @@ function drawFlowItem(x, it, links, rects) {
       else T(x, 'Allegata ✓', M + W - 24, cy, 24, '600', C.mu, 'right');
     } else T(x, '—', M + W - 24, cy, 24, '400', C.mu, 'right');
   }
+  else if (it.k === 'jrow') {
+    zebra(JR_); const j = it.r, pr = it.pr, hid = j.showHours === false, cy = Y + 36, aw = pr ? 380 : 470, ad = j.location || '—', rx = M + (pr ? 860 : W - 24);
+    T(x, fmtD(j.date), M + 24, cy, 25, '700', C.p); T(x, ad, M + 190, cy, fit(x, ad, aw, 25, '600'), '600', C.ink); T(x, j.service, M + 190, cy + 34, fit(x, j.service, aw, 21, '400'), '400', C.mu);
+    T(x, hid || !j.time ? '—' : j.time + (j.timeEnd ? ' – ' + j.timeEnd : ''), M + (pr ? 600 : 700), cy, 24, '600', C.ink);
+    T(x, hid ? '—' : nf(j.hours) + ' h', rx, cy, 25, '700', C.ink, 'right'); if (!hid) T(x, wTxt(j.workers), rx, cy + 34, 20, '400', C.mu, 'right');
+    if (pr) T(x, revenue(j) > 0 ? eur(revenue(j)) : '—', M + W - 24, cy, 26, '700', C.p, 'right');
+  }
+  else if (it.k === 'sumbox') {
+    const bw = 580, bx = PW - M - bw;
+    it.rows.forEach(([l, v, strong], i) => { const ry = Y + 10 + i * 64; if (strong) { rr(x, bx, ry, bw, 58, 14); x.fillStyle = C.pd; x.fill(); T(x, l, bx + 24, ry + 31, 24, '700', C.s); T(x, v, bx + bw - 24, ry + 31, 32, '800', C.b, 'right'); } else { T(x, l, bx + 24, ry + 31, 23, '600', C.mu); T(x, v, bx + bw - 24, ry + 31, 27, '700', C.p, 'right'); } });
+  }
   else if (it.k === 'none') T(x, it.t, M + 24, Y + 32, 26, '400', C.mu);
   else if (it.k === 'note') { rr(x, M, Y + 4, W, it.h - 14, 16); x.fillStyle = '#fff'; x.fill(); x.lineWidth = 2; x.strokeStyle = C.bd; x.stroke(); T(x, it.t, M + 28, Y + it.h / 2 - 3, fit(x, it.t, W - 56, 24, '600'), '600', C.mu); }
   else if (it.k === 'bal') {
@@ -1529,8 +1683,12 @@ function drawFlowItem(x, it, links, rects) {
 }
 async function renderFlowPdf(o) {
   const { cfg, logoImg, items, links } = o;
-  const pages = [[]]; let y = o.startY, pi = 0;
-  for (const it of items) { if (y + (it.need || it.h) > LIM) { pages.push([]); pi++; y = 200; } pages[pi].push({ ...it, y }); y += it.h; }
+  const pages = [[]]; let y = o.startY, pi = 0, lastHead = null;
+  for (const it of items) {
+    if (it.k === 'thead') lastHead = it;
+    if (y + (it.need || it.h) > LIM) { pages.push([]); pi++; y = 200; if (lastHead && ['hrow', 'crow', 'prow', 'jrow'].includes(it.k)) { pages[pi].push({ ...lastHead, y }); y += lastHead.h; } }
+    pages[pi].push({ ...it, y }); y += it.h;
+  }
   const n = pages.length, pdfPages = [], prevs = [];
   for (let pg = 0; pg < n; pg++) {
     const c = document.createElement('canvas'); c.width = PW * SC; c.height = PH * SC;
