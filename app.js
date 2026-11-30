@@ -1123,7 +1123,7 @@ document.addEventListener('click', async e => {
     else if (a === 'rmpair') { S.draft.pairs.splice(+d.i, 1); redrawPairs(); }
     else if (a === 'addpair') { S.draft.pairs.push({ b: null, a: null }); redrawPairs(); }
     else if (a === 'save') await saveJob();
-    else if (a === 'zoom') { const lb = document.createElement('div'); lb.className = 'lb'; lb.innerHTML = `<img src="${d.src}" alt="">`; lb.onclick = () => lb.remove(); document.body.appendChild(lb); }
+    else if (a === 'zoom') { const lb = document.createElement('div'); lb.className = 'lb'; lb.innerHTML = `<button type="button" class="lbx" aria-label="Chiudi">✕</button><div class="lbc"><img src="${d.src}" alt=""></div>`; lb.querySelector('.lbx').onclick = () => lb.remove(); lb.querySelector('.lbc').onclick = ev => { if (ev.target.tagName === 'IMG') lb.classList.toggle('z'); else lb.remove(); }; document.body.appendChild(lb); }
     else if (a === 'pdf') await openPreview(+d.id);
     else if (a === 'closem') { if (history.state && history.state.v === 'modal') history.back(); else closeModal(); }
     else if (a === 'share') await sharePdf();
