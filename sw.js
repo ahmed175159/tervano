@@ -1,4 +1,4 @@
-const V = 'cleanlog-v10';
+const V = 'cleanlog-v11';
 const SHELL = ['./', './index.html', './app.js?v=8', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {

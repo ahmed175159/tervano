@@ -144,7 +144,8 @@ const workerOf = id => S.workers.find(w => w.id === id);
 const sumHours = js => js.reduce((a, j) => a + j.workers * j.hours, 0);
 const billHours = j => j.basis === 'flat' ? 1 : j.basis === 'job' ? j.hours : j.workers * j.hours;
 const revenue = j => j.rate > 0 ? billHours(j) * j.rate : 0;
-const crewCost = j => (j.crew || []).reduce((a, c) => a + c.hours * c.rate, 0);
+const isSelf = wid => { const w = S.workers.find(x => x.id === wid); return !!w && (w.self === true || /^ahmed\s+khaled$/i.test((w.name || '').trim())); };
+const crewCost = j => (j.crew || []).reduce((a, c) => a + (isSelf(c.wid) ? 0 : c.hours * c.rate), 0);
 const STATUS = { new: 'Nuovo', agreed: 'Concordato', progress: 'In corso', done: 'Finito', sent: 'Rapporto inviato', paid: 'Pagato' };
 const isPlanned = j => j.status === 'new' || j.status === 'agreed';
 const expTotal = j => (j.expenses || []).reduce((a, e) => a + (e.amount || 0), 0);
@@ -243,11 +244,11 @@ function companyChips() {
     names.map(n => `<button class="chip ${S.f.company === n ? 'on' : ''}" data-act="cfilter" data-v="${esc(n)}">${esc(n)}<em>${cnt[n]}</em></button>`).join('');
 }
 function homeResults() {
-  const list = filtered(), rl = real(list), rev = rl.reduce((a, j) => a + revenue(j), 0), anyRate = S.jobs.some(j => j.rate > 0);
-  const sum = `<div class="sum">
+  const list = filtered(), rl = real(list), rev = rl.reduce((a, j) => a + revenue(j), 0), net = rl.reduce((a, j) => a + profit(j), 0), anyRate = S.jobs.some(j => j.rate > 0);
+  const sum = `<div class="sum ${anyRate ? 'four' : ''}">
     <div><b>${rl.length}</b><span>Lavori</span></div>
     <div><b>${nf(sumHours(rl))}</b><span>Ore di lavoro</span></div>
-    ${anyRate ? `<div><b>${eur(rev)}</b><span>Incasso</span></div>` : ''}</div>`;
+    ${anyRate ? `<div><b>${eur(rev)}</b><span>Incasso</span></div><div><b>${eur(net)}</b><span>Netto</span></div>` : ''}</div>`;
   let body;
   if (!S.jobs.length) body = `<div class="empty"><b>Nessun lavoro registrato</b>Tocca il pulsante + per registrare il primo</div>`;
   else if (!list.length) body = `<div class="empty"><b>Nessun lavoro trovato</b>Prova a cambiare i filtri<br><br><button class="chip on" data-act="resetf">Azzera filtri</button></div>`;
@@ -355,9 +356,9 @@ VIEWS.workers = () => {
   const [mf, mt] = presetRange('month');
   let due = 0, mh = 0;
   const cards = S.workers.map(w => {
-    const all = wStats(w.id, '', ''), bal = all.earned - all.paid; if (bal > 0) due += bal; mh += wStats(w.id, mf, mt).hours;
+    const me = isSelf(w.id), all = wStats(w.id, '', ''), bal = me ? 0 : all.earned - all.paid; if (bal > 0) due += bal; mh += wStats(w.id, mf, mt).hours;
     return `<div class="card click" data-act="worker" data-id="${w.id}">
-      <div class="rowb"><b class="nm">${esc(w.name)}</b><span class="pill ${bal > 0.005 ? 'gold' : bal < -0.005 ? 'blue' : 'ok'}">${bal > 0.005 ? 'Da pagare ' + eur(bal) : bal < -0.005 ? 'Anticipo ' + eur(-bal) : 'Saldato'}</span></div>
+      <div class="rowb"><b class="nm">${esc(w.name)}</b><span class="pill ${me ? 'blue' : bal > 0.005 ? 'gold' : bal < -0.005 ? 'blue' : 'ok'}">${me ? 'Titolare (tu)' : bal > 0.005 ? 'Da pagare ' + eur(bal) : bal < -0.005 ? 'Anticipo ' + eur(-bal) : 'Saldato'}</span></div>
       <div class="meta">${nf(all.hours)} ore totali${w.rate > 0 ? ' • ' + eur(w.rate) + '/ora' : ''}${w.phone ? ' • ' + esc(w.phone) : ''}</div></div>`;
   }).join('');
   return topbar('Operatori', { noback: true, action: `<button class="icon-btn" data-act="newworker" aria-label="Nuovo operatore">${ic('plus')}</button>` }) +
@@ -388,7 +389,8 @@ VIEWS.wform = () => {
     <label class="f">Nome e cognome</label><input class="in" data-o="wd" data-k="name" value="${esc(w.name)}" placeholder="Nome dell’operatore">
     <label class="f">Paga oraria predefinita (€/ora)</label><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-o="wd" data-k="rate" data-t="n" value="${w.rate || ''}" placeholder="Es: 9">
     <label class="f">Telefono (facoltativo)</label><input class="in" inputmode="tel" data-o="wd" data-k="phone" value="${esc(w.phone)}" placeholder="+39 ...">
-    <label class="f">Note (facoltativo)</label><textarea class="in" data-o="wd" data-k="note">${esc(w.note)}</textarea></div>
+    <label class="f">Note (facoltativo)</label><textarea class="in" data-o="wd" data-k="note">${esc(w.note)}</textarea>
+    <div class="rowb" style="margin-top:14px"><div><b class="nm">Sono io (titolare)</b><div class="meta">Le mie ore vengono contate, ma il mio compenso non viene sottratto dal netto</div></div><button type="button" class="switch ${w.self || /^ahmed\s+khaled$/i.test((w.name || '').trim()) ? 'on' : ''}" data-act="toggleself" aria-label="Sono io"></button></div></div>
     ${w.id ? `<div class="row"><button class="btn dg" data-act="delworker">${ic('trash')} Elimina operatore</button></div>` : ''}</div>
     <div class="bbar"><button class="btn" data-act="saveworker">Salva</button></div>`;
 };
@@ -1149,6 +1151,7 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'compjobs') { S.f = { q: '', n: '', st: 'all', from: '', to: '', company: S.cd.oldName }; go('home', {}, 'root'); }
     /* operatori */
+    else if (a === 'toggleself') { const on = !(S.wd.self || /^ahmed\s+khaled$/i.test((S.wd.name || '').trim())); S.wd.self = on; e.target.closest('.switch').classList.toggle('on', on); }
     else if (a === 'newworker') go('wform', { wd: { name: '', rate: 0, phone: '', note: '' } });
     else if (a === 'worker') go('worker', { wid: +d.id, wp: 'all' });
     else if (a === 'editworker') go('wform', { wd: { ...workerOf(S.wid) } });
