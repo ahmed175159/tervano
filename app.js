@@ -75,10 +75,10 @@ const setCfg = c => lsSet(CFG_KEY, JSON.stringify(c));
 const bizName = c => c.name || 'Impresa di pulizie';
 
 /* ====== Database (IndexedDB v3) ====== */
-const STORES = ['jobs', 'companies', 'workers', 'entries', 'payments', 'sites'];
+const STORES = ['jobs', 'companies', 'workers', 'entries', 'payments', 'sites', 'materials'];
 function showBoot(m) { const a = document.getElementById('app'); if (a) a.innerHTML = `<div style="padding:40px 24px;text-align:center;color:#0F4C5C;font-family:sans-serif"><b style="font-size:20px">Tervano Service</b><p style="line-height:1.6">${m}</p><button onclick="location.reload()" style="padding:12px 24px;border-radius:12px;border:0;background:#0F4C5C;color:#fff;font-size:16px">Riprova</button></div>`; }
 const dbp = new Promise((res, rej) => {
-  const rq = indexedDB.open('cleanlog', 3);
+  const rq = indexedDB.open('cleanlog', 4);
   rq.onupgradeneeded = () => { const db = rq.result; STORES.forEach(s => { if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id', autoIncrement: true }); }); };
   rq.onsuccess = () => { const db = rq.result; db.onversionchange = () => { db.close(); location.reload(); }; res(db); };
   rq.onblocked = () => showBoot('Chiudi le altre schede o finestre di questa app (o chiudi Chrome del tutto) e riapri: serve per aggiornare i dati.');
@@ -114,21 +114,21 @@ const photoCount = j => j.pairs.reduce((a, p) => a + (p.b ? 1 : 0) + (p.a ? 1 : 
 
 /* ====== Stato ====== */
 const S = {
-  view: 'home', tab: 'home', stack: [], jobs: [], companies: [], workers: [], entries: [], payments: [], sites: [], ag: null, sd: null, pr: { co: '', from: '', to: '', price: false, iva: false }, rp: { m: '', c: 'all' }, site: null,
+  view: 'home', tab: 'home', stack: [], jobs: [], companies: [], workers: [], entries: [], payments: [], sites: [], materials: [], mt: 'buy', mc: 'all', ms: '', md: null, inv: {}, ag: null, sd: null, pr: { co: '', from: '', to: '', price: false, iva: false }, rp: { m: '', c: 'all' }, site: null,
   f: { q: '', n: '', st: 'all', from: '', to: '', company: 'all' }, wp: 'all', wid: null,
   job: null, draft: null, cd: null, wd: null, ed: null, pd: null, cfgDraft: null,
   urls: [], pu: [], pdf: null, mUrls: [], bk: null
 };
 async function load() {
-  const [jobs, companies, workers, entries, payments, sites] = await Promise.all(STORES.map(raw));
-  for (const [st, arr] of [['jobs', jobs], ['companies', companies], ['workers', workers], ['entries', entries], ['payments', payments], ['sites', sites]])
+  const [jobs, companies, workers, entries, payments, sites, materials] = await Promise.all(STORES.map(raw));
+  for (const [st, arr] of [['jobs', jobs], ['companies', companies], ['workers', workers], ['entries', entries], ['payments', payments], ['sites', sites], ['materials', materials]])
     for (const r of arr) if (!r.uid) { r.uid = uid(); await putRec(st, r); }
   jobs.map(normJob);
   { const by = {}; for (const j of jobs) (by[lc(j.client)] = by[lc(j.client)] || []).push(j);
     for (const k in by) { const g = by[k]; let mx = Math.max(0, ...g.map(j => j.no || 0));
       for (const j of g.filter(j => !j.no).sort((a, b) => (a.created || 0) - (b.created || 0) || (a.date || '').localeCompare(b.date || '') || a.id - b.id)) { j.no = ++mx; await putRec('jobs', j); } } }
   S.jobs = jobs.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id);
-  S.companies = companies; S.workers = workers; S.entries = entries; S.payments = payments; S.sites = sites.sort((a, b) => a.name.localeCompare(b.name));
+  S.companies = companies; S.workers = workers; S.entries = entries; S.payments = payments; S.sites = sites.sort((a, b) => a.name.localeCompare(b.name)); S.materials = materials.map(m => Object.assign({ cat: 'Altro', par: 0, have: 0, unit: 'pz', price: 0, supplier: '', link: '', photo: null, services: [], bought: false, hist: [] }, m));
   const have = new Set(S.companies.map(c => lc(c.name)));
   for (const j of S.jobs) if (j.client && !have.has(lc(j.client))) {
     const c = { uid: uid(), name: j.client, rate: j.rate || 0, basis: j.basis || 'worker', note: '' };
@@ -266,6 +266,10 @@ function homeResults() {
 const weekCount = () => { const a = weekStart(todayStr()), b = addDays(a, 6), n = S.jobs.filter(j => j.date >= a && j.date <= b).length; return n ? n + (n === 1 ? ' lavoro in settimana' : ' lavori in settimana') : 'Nessun impegno'; };
 const redrawHome = () => { const r = $('#hres'); if (r) r.innerHTML = homeResults(); const p = $('#presets'); if (p) p.innerHTML = presetsHtml(); const c = $('#cchips'); if (c) c.innerHTML = companyChips(); };
 const lastBackup = () => +lsGet('cl_lastbackup', 0) || 0;
+const matBanner = () => { if (!S.materials.length) return ''; const n = S.materials.filter(m => matNeed(m) > 0).length, d = matDays();
+  if (n) return `<div class="warn">${ic('jobs')}<div><b>${n} ${n === 1 ? 'articolo' : 'articoli'} da comprare</b><span>${d === null ? 'Nessun inventario ancora' : 'Ultimo inventario: ' + d + ' g fa'}</span></div><button class="btn gold sm" data-act="gomat">Apri</button></div>`;
+  if (d === null || d >= 7) return `<div class="warn">${ic('jobs')}<div><b>Inventario settimanale</b><span>${d === null ? 'Non hai ancora fatto l’inventario' : 'Ultimo: ' + d + ' giorni fa'}</span></div><button class="btn gold sm" data-act="goinv">Fai ora</button></div>`;
+  return ''; };
 const backupDue = () => (S.jobs.length || S.workers.length) && Date.now() - lastBackup() > 7 * 864e5;
 
 VIEWS.home = () => {
@@ -283,6 +287,7 @@ VIEWS.home = () => {
     <div class="stat"><b>${anyRate ? eur(month.reduce((a, j) => a + revenue(j), 0)) : S.companies.length}</b><span>${anyRate ? 'Incasso del mese' : 'Aziende'}</span></div>
   </div>
   <div class="quick"><button data-act="goagenda">${ic('cal')}<b>Agenda</b><small>${weekCount()}</small></button><button data-act="goincassi">${ic('euro')}<b>Da incassare</b><small>${eur(S.jobs.reduce((a, j) => a + outstanding(j), 0))}</small></button></div>
+  ${matBanner()}
   ${backupDue() ? `<div class="warn">${ic('shield')}<div><b>Fai un backup</b><span>${lastBackup() ? 'Ultimo backup: ' + fmtD(iso(new Date(lastBackup()))) : 'Non hai ancora mai fatto un backup'}</span></div><button class="btn gold sm" data-act="backup">Backup</button></div>` : ''}
   <div class="fcard">
     <div class="srow"><div class="search">${ic('search')}<input id="fq" data-fq type="search" placeholder="Cerca per luogo o azienda..." value="${esc(S.f.q)}"></div>
@@ -577,6 +582,7 @@ VIEWS.detail = () => {
       ${j.ownerName ? `<div class="li slim"><div><small>Referente</small><b>${esc(j.ownerName)}</b></div>${j.floor ? `<div class="amt"><small>Piano / interno</small><b>${esc(j.floor)}</b></div>` : ''}</div>` : j.floor ? `<div class="li slim"><div><small>Piano / interno</small><b>${esc(j.floor)}</b></div></div>` : ''}
       ${j.ownerPhone ? `<a class="btn gold addpair" data-act="link" href="${esc(telHref(j.ownerPhone))}" style="text-decoration:none;margin-top:10px">${esc(j.ownerPhone)} • Chiama</a>` : ''}
       ${j.msgShot ? (() => { const u = track(j.msgShot); return `<div class="meta" style="margin:12px 0 6px">Messaggio ricevuto</div><div class="msgp" data-act="zoom" data-src="${u}" style="cursor:zoom-in"><img src="${u}" alt=""></div>`; })() : ''}</div>` : ''}
+    ${(isPlanned(j) || j.status === 'progress') && S.materials.some(m => (m.services || []).includes(j.service)) ? `<div class="card priv"><h2>Materiali da portare <small>privato • non nel PDF</small></h2>${S.materials.filter(m => (m.services || []).includes(j.service)).map(m => `<div class="li slim click" data-act="gomat"><div style="display:flex;gap:10px;align-items:center;min-width:0">${mthumb(m)}<div><b>${esc(m.name)}</b><small>Hai ${matQ(m.have || 0, m)} su ${matQ(m.par || 0, m)}</small></div></div>${matNeed(m) > 0 ? `<span class="pill gold">Mancano ${nf(matNeed(m))}</span>` : '<span class="pill ok">OK</span>'}</div>`).join('')}</div>` : ''}
     <div class="card"><h2>Stato e incasso</h2>
       <div class="chips tight" style="flex-wrap:wrap;overflow:visible">${Object.entries(STATUS).map(([k, l]) => `<button class="chip ${j.status === k ? 'on' : ''}" data-act="setstatus" data-v="${k}">${l}</button>`).join('')}</div>
       ${isPlanned(j) ? '<div class="hint" style="margin-top:10px">Lavoro pianificato: non conta ancora in incassi, ore e saldi degli operatori. Passa a “In corso” o “Finito” quando lo esegui.</div>' : ''}
@@ -739,12 +745,126 @@ VIEWS.agenda = () => {
   <div class="note">Gli appuntamenti “Nuovo / Concordato” sono pianificati: non contano nelle ore, negli incassi o nei saldi finché non li segni come In corso / Finito. L’invio del programma agli operatori non mostra mai i nomi dei clienti.</div></div>` + navHtml();
 };
 
+/* ====== MATERIALI: lista acquisti + inventario settimanale ====== */
+const MCATS = ['Prodotti chimici', 'Attrezzi e panni', 'Sacchi e consumabili', 'Macchinari', 'Protezioni (DPI)', 'Altro'];
+const MUNITS = ['pz', 'bottiglie', 'confezioni', 'litri', 'rotoli', 'kg'];
+const safeUrl = u => { u = String(u || '').trim(); return !u ? '' : /^https?:\/\//i.test(u) ? u : 'https://' + u; };
+const matRaw = m => Math.max(0, (m.par || 0) - (m.have || 0));
+const matNeed = m => m.bought ? 0 : matRaw(m);
+const matQ = (n, m) => `${nf(n)} ${esc(m.unit || 'pz')}`;
+const matLast = () => S.materials.reduce((a, m) => (m.hist || []).reduce((b, h) => h.d > b ? h.d : b, a), '');
+const matDays = () => { const l = matLast(); return l ? Math.floor((new Date(todayStr() + 'T00:00:00') - new Date(l + 'T00:00:00')) / 864e5) : null; };
+const matOk = m => !S.ms || !(m.services || []).length || (m.services || []).includes(S.ms);
+const matVisible = () => S.materials.filter(m => matOk(m) && (S.mc === 'all' || (m.cat || 'Altro') === S.mc)).sort((a, b) => a.name.localeCompare(b.name));
+const matBuyList = () => matVisible().filter(m => matNeed(m) > 0);
+const matGroups = list => { const g = {}; list.forEach(m => (g[m.cat || 'Altro'] = g[m.cat || 'Altro'] || []).push(m)); return Object.keys(g).sort((a, b) => (MCATS.indexOf(a) + 99) % 99 - (MCATS.indexOf(b) + 99) % 99 || a.localeCompare(b)).map(k => [k, g[k]]); };
+const mthumb = m => m.photo ? `<img class="mth" src="${track(m.photo)}" alt="">` : `<div class="mth">${ic('img')}</div>`;
+const mlink = m => m.link ? `<a class="lnk" data-act="link" href="${esc(safeUrl(m.link))}" target="_blank" rel="noopener">Apri link</a>` : '';
+const matInfo = m => `<div><span class="mname">${esc(m.name)}</span><small>${[m.supplier, `Hai ${matQ(m.have || 0, m)} su ${matQ(m.par || 0, m)}`, m.price > 0 ? eur(m.price) + ' cad.' : ''].filter(Boolean).join(' • ')}</small>${mlink(m)}</div>`;
+function matBuyRow(m) {
+  const n = matRaw(m);
+  return `<div class="mrow ${m.bought ? 'done' : ''}"><button class="mck ${m.bought ? 'on' : ''}" data-act="matbuy" data-id="${m.id}" aria-label="Preso">✓</button>
+    <div class="mmain" data-act="matedit" data-id="${m.id}">${mthumb(m)}${matInfo(m)}</div>
+    <div class="mq"><b>${nf(n)}</b><small>${esc(m.unit || 'pz')}</small></div></div>`;
+}
+function matInvRow(m) {
+  const v = S.inv[m.id] !== undefined ? S.inv[m.id] : (m.bought ? m.par : m.have), n = Math.max(0, (m.par || 0) - (parseFloat(v) || 0));
+  return `<div class="mrow"><div class="mmain" data-act="matedit" data-id="${m.id}">${mthumb(m)}<div><span class="mname">${esc(m.name)}</span><small>Dovrebbero essere ${matQ(m.par || 0, m)}</small></div></div>
+    <div class="minv"><input type="number" inputmode="decimal" min="0" step="any" data-mh="${m.id}" value="${v === undefined || v === null ? '' : v}"><small id="mn-${m.id}" class="${n > 0 ? 'bad' : 'ok'}">${n > 0 ? 'Mancano ' + nf(n) : 'OK ✓'}</small></div></div>`;
+}
+function matBody() {
+  const vis = matVisible(), t = S.mt;
+  if (!S.materials.length) return `<div class="empty"><b>Nessun materiale</b>Tocca + per aggiungere prodotti e attrezzi: quanti ne dovresti avere, link per comprarli e foto.</div>`;
+  if (!vis.length) return `<div class="empty"><b>Nessun articolo</b>Cambia i filtri qui sopra.</div>`;
+  if (t === 'buy') {
+    const need = matBuyList(), done = vis.filter(m => m.bought && matRaw(m) > 0);
+    if (!need.length && !done.length) return `<div class="empty"><b>Non manca niente ✓</b>Fai l’inventario per aggiornare le quantità.</div>`;
+    return matGroups(need).map(([c, l]) => `<div class="mcat">${esc(c)}</div>${l.map(matBuyRow).join('')}`).join('') + (done.length ? `<div class="mcat">Presi ✓ (${done.length})</div>${done.map(matBuyRow).join('')}` : '');
+  }
+  if (t === 'inv') return `<div class="hint">Scrivi <b>quanti ne sono rimasti</b> per ogni articolo. Il programma calcola quello che manca rispetto a quello che dovresti avere.</div>` + matGroups(vis).map(([c, l]) => `<div class="mcat">${esc(c)}</div>${l.map(matInvRow).join('')}`).join('');
+  return matGroups(vis).map(([c, l]) => `<div class="mcat">${esc(c)}</div>${l.map(m => `<div class="mrow"><div class="mmain" data-act="matedit" data-id="${m.id}">${mthumb(m)}${matInfo(m)}</div><div class="mq"><b>${nf(m.par || 0)}</b><small>da avere</small></div></div>`).join('')}`).join('');
+}
+function matHead() {
+  const buy = matBuyList(), est = buy.reduce((a, m) => a + matNeed(m) * (m.price || 0), 0), d = matDays(), cats = [...new Set(S.materials.map(m => m.cat || 'Altro'))];
+  const svcs = [...new Set(S.materials.flatMap(m => m.services || []))];
+  return `<div class="minis q" style="grid-template-columns:repeat(3,1fr)"><div><small>Da comprare</small><b>${buy.length}</b></div><div><small>Spesa stimata</small><b>${est > 0 ? eur(est) : '—'}</b></div><div><small>Ultimo inventario</small><b>${d === null ? 'mai' : d === 0 ? 'oggi' : d + ' g fa'}</b></div></div>
+  <div class="mtabs">${[['buy', 'Da comprare'], ['inv', 'Inventario'], ['all', 'Tutti']].map(([k, l]) => `<button class="chip ${S.mt === k ? 'on' : ''}" data-act="mtab" data-v="${k}">${l}</button>`).join('')}</div>
+  ${cats.length > 1 ? `<div class="chips tight" style="margin-bottom:10px"><button class="chip ${S.mc === 'all' ? 'on' : ''}" data-act="mcat" data-v="all">Tutte</button>${cats.map(c => `<button class="chip ${S.mc === c ? 'on' : ''}" data-act="mcat" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
+  ${svcs.length ? `<select class="in" data-ms style="margin-bottom:12px"><option value="">Per tutti i tipi di lavoro</option>${svcs.map(s => `<option ${S.ms === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>` : ''}
+  ${S.mt === 'buy' && buy.length ? `<div class="row"><button class="btn" data-act="matpdf">${ic('send')} PDF da comprare</button><button class="btn sec" style="width:auto;padding:15px 18px" data-act="mattext">Testo</button></div>` : ''}
+  ${S.mt === 'inv' && S.materials.length ? `<button class="btn gold addpair" data-act="saveinv" style="margin-bottom:12px">Salva inventario di oggi</button>` : ''}`;
+}
+VIEWS.mat = () => topbar('Materiali', { action: `<button class="icon-btn" data-act="newmat" aria-label="Nuovo materiale">${ic('plus')}</button>` }) + `<div class="wrap"><div id="mhead">${matHead()}</div><div id="mbody">${matBody()}</div></div>` + navHtml();
+const redrawMat = () => { const y = scrollY, h = $('#mhead'), b = $('#mbody'); if (!h || !b) return render(); S.urls.forEach(u => URL.revokeObjectURL(u)); S.urls = []; h.innerHTML = matHead(); b.innerHTML = matBody(); scrollTo(0, y); };
+const mphotoHtml = m => m.photo ? `<img class="mph" src="${puUrl(m.photo)}" alt=""><button type="button" class="chip" style="margin-top:6px" data-act="rmmphoto">Rimuovi foto</button>` : `<label class="mph fl" style="cursor:pointer">${ic('img')}<span>Foto</span><input type="file" accept="image/*" data-mphoto></label>`;
+const msvcHtml = m => SERVICES.filter(s => s !== 'Altro').map(s => `<button type="button" class="chip ${(m.services || []).includes(s) ? 'on' : ''}" data-act="matsvc" data-v="${esc(s)}">${esc(s)}</button>`).join('');
+VIEWS.matform = () => {
+  const m = S.md;
+  return topbar(m.id ? 'Materiale' : 'Nuovo materiale') + `<div class="wrap">
+  <div class="card"><div style="display:flex;gap:14px;align-items:flex-start"><div id="mphoto" style="flex:none;width:96px;text-align:center">${mphotoHtml(m)}</div>
+    <div style="flex:1;min-width:0"><label class="f" style="margin-top:0">Nome prodotto</label><input class="in" data-o="md" data-k="name" value="${esc(m.name)}" placeholder="Es: Sgrassatore 750 ml"></div></div>
+    <label class="f">Categoria</label><select class="in" data-o="md" data-k="cat">${MCATS.map(c => `<option ${c === m.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    <div class="two"><div><label class="f">Quanti ne dovresti avere</label><input class="in" type="number" inputmode="decimal" min="0" step="any" data-o="md" data-k="par" data-t="n" value="${m.par || ''}" placeholder="Es: 6"></div>
+    <div><label class="f">Unità</label><select class="in" data-o="md" data-k="unit">${MUNITS.map(c => `<option ${c === m.unit ? 'selected' : ''}>${c}</option>`).join('')}</select></div></div>
+    <div class="two"><div><label class="f">Quanti ne hai adesso</label><input class="in" type="number" inputmode="decimal" min="0" step="any" data-o="md" data-k="have" data-t="n" value="${m.have || ''}" placeholder="0"></div>
+    <div><label class="f">Prezzo unitario € (facoltativo)</label><input class="in" type="number" inputmode="decimal" min="0" step="0.01" data-o="md" data-k="price" data-t="n" value="${m.price || ''}"></div></div>
+    <label class="f">Dove comprarlo (facoltativo)</label><input class="in" data-o="md" data-k="supplier" value="${esc(m.supplier)}" placeholder="Es: Amazon, Leroy Merlin, ingrosso...">
+    <label class="f">Link per comprarlo online (facoltativo)</label><input class="in" type="url" inputmode="url" data-o="md" data-k="link" value="${esc(m.link)}" placeholder="https://...">
+    <label class="f">Serve per questi lavori (facoltativo)</label><div class="chips tight" id="msvc" style="flex-wrap:wrap;overflow:visible">${msvcHtml(m)}</div>
+    ${(m.hist || []).length ? `<div class="meta" style="margin-top:12px">Ultimi inventari: ${m.hist.slice(-5).reverse().map(h => fmtD(h.d).slice(0, 5) + ': ' + nf(h.h)).join(' • ')}</div>` : ''}
+  </div>
+  ${m.id ? `<div class="row"><button class="btn dg" data-act="delmat">${ic('trash')} Elimina</button></div>` : ''}
+  </div><div class="bbar"><button class="btn" data-act="savemat">Salva</button></div>`;
+};
+const newMat = () => ({ name: '', cat: MCATS[0], par: 0, have: 0, unit: 'pz', price: 0, supplier: '', link: '', photo: null, services: [], bought: false, hist: [] });
+async function saveMat() {
+  const m = S.md; m.name = (m.name || '').trim(); if (!m.name) return toast('Scrivi il nome del prodotto');
+  if (!m.uid) m.uid = uid(); m.link = (m.link || '').trim(); await putRec('materials', m); await load(); toast('Salvato ✓'); goBack();
+}
+async function saveInv() {
+  const d = todayStr(); let miss = 0;
+  for (const m of S.materials) {
+    const v = S.inv[m.id] !== undefined ? S.inv[m.id] : (m.bought ? m.par : m.have), n = Math.max(0, parseFloat(v) || 0), rec = await getRec('materials', m.id);
+    rec.have = n; rec.bought = false; rec.hist = (rec.hist || []).filter(h => h.d !== d); rec.hist.push({ d, h: n }); rec.hist = rec.hist.slice(-12);
+    if ((rec.par || 0) > n) miss++; await putRec('materials', rec);
+  }
+  S.inv = {}; await load(); S.mt = 'buy'; render(); toast(miss ? `Inventario salvato ✓ — mancano ${miss} articoli` : 'Inventario salvato ✓ — non manca niente');
+}
+function matText(list) {
+  let t = `${cfgName()} — Materiale da acquistare\n${fmtD(todayStr())}\n`;
+  matGroups(list).forEach(([c, l]) => { t += `\n${c.toUpperCase()}\n`; l.forEach(m => { t += `• ${m.name} — ${nf(matNeed(m))} ${m.unit || 'pz'}${m.supplier ? ' (' + m.supplier + ')' : ''}${m.link ? '\n  ' + safeUrl(m.link) : ''}\n`; }); });
+  return t.trim();
+}
+const MR_ = 128;
+async function makeMaterialsPdf(list) {
+  const base = await pdfBase({ links: true }), imgs = new Map();
+  for (const m of list) if (m.photo) { try { imgs.set(m.id, await blobImg(await asJpeg(m.photo))); } catch { } }
+  const items = [{ k: 'title', t: 'Materiale da acquistare', h: TT_, need: TT_ + TH_ + MR_ + 62 }, { k: 'thead', c: 'm', h: TH_ }];
+  let cat = null, i = 0;
+  for (const [c, l] of matGroups(list)) { items.push({ k: 'mcat', t: c, h: 62, need: 62 + MR_ }); i = 0; l.forEach(m => items.push({ k: 'mrow', r: m, img: imgs.get(m.id), i: i++, h: MR_ })); }
+  items.push({ k: 'tot', t: [['Articoli', String(list.length)]], h: 84 }, { k: 'gap', h: 14 });
+  return renderFlowPdf({ ...base, items, title: 'Materiale da acquistare', right: fmtD(todayStr()), contRight: 'Materiale da acquistare • ' + fmtD(todayStr()), startY: 570, drawTop: x => {
+    const cw = (PW - 2 * M - 20) / 2; infoCard(x, M, 385, cw, 124, 'Data', fmtD(todayStr()), false); infoCard(x, M + cw + 20, 385, cw, 124, 'Articoli da acquistare', String(list.length), true);
+  } });
+}
+async function openMaterialsPdf() {
+  const list = matBuyList(); if (!list.length) return toast('Non c’è niente da comprare');
+  $('#modal').innerHTML = `<div class="modal"><div class="load"><div class="spin"></div>Preparazione del PDF...</div></div>`;
+  history.pushState({ v: 'modal' }, '');
+  try {
+    const { jpegs, pdf } = await makeMaterialsPdf(list), urls = jpegs.map(q => URL.createObjectURL(q.blob)); S.mUrls = urls;
+    S.pdf = { blob: pdf, name: `Materiale-da-comprare-${todayStr()}.pdf`, alt: `Materiale-da-comprare-${todayStr()}.pdf` };
+    pdfModal(urls, 'Anteprima materiale');
+  } catch (e) { console.error(e); closeModal(); toast('Problema nella creazione del PDF, riprova'); }
+}
+
 /* ====== ALTRO / IMPOSTAZIONI / BACKUP ====== */
 VIEWS.more = () => {
   const lb = lastBackup();
   return topbar('Altro', { noback: true }) + `<div class="wrap">
     <div class="card click" data-act="goagenda"><div class="rowb"><div><b class="nm">Agenda</b><div class="meta">Appuntamenti della settimana e Giro Sacchi</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="gosites"><div class="rowb"><div><b class="nm">Condomini e sedi</b><div class="meta">${S.sites.length} salvati • amministratore, accessi, sacchi</div></div>${ic('chev')}</div></div>
+    <div class="card click" data-act="gomat"><div class="rowb"><div><b class="nm">Materiali e inventario</b><div class="meta">${matBuyList().length ? matBuyList().length + ' da comprare • ' : ''}Lista acquisti, foto, link, inventario settimanale</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="goincassi"><div class="rowb"><div><b class="nm">Da incassare</b><div class="meta">Fatture e pagamenti in sospeso</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="goprep"><div class="rowb"><div><b class="nm">Rapporto del periodo (PDF)</b><div class="meta">Tutti i lavori da giorno a giorno, con prezzo e IVA opzionali</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="goreport"><div class="rowb"><div><b class="nm">Report e utile</b><div class="meta">Mese per mese: incassi, costi, utile netto</div></div>${ic('chev')}</div></div>
@@ -756,7 +876,7 @@ VIEWS.more = () => {
       <label class="btn sec fl" style="margin-top:10px">${ic('ul')} Ripristina da un backup<input type="file" data-restore></label>
       <div class="note">Il ripristino <b>unisce</b> i dati del backup a quelli già presenti, senza cancellare niente e senza creare doppioni.</div>
     </div>
-    <div class="note" style="text-align:center">Registro lavori di pulizia • v4</div>
+    <div class="note" style="text-align:center">Registro lavori di pulizia • v9</div>
   </div>` + navHtml();
 };
 VIEWS.settings = () => {
@@ -781,11 +901,11 @@ VIEWS.settings = () => {
 
 /* --- backup: file unico con foto (formato binario CLBK0001) --- */
 async function buildBackup() {
-  const [jobs, companies, workers, entries, payments, sites] = (await Promise.all(STORES.map(raw)));
+  const [jobs, companies, workers, entries, payments, sites, materials] = (await Promise.all(STORES.map(raw)));
   const blobs = []; let off = 0;
   const ref = b => { if (!b) return null; const r = { o: off, l: b.size, t: b.type }; blobs.push(b); off += b.size; return r; };
   const jobsOut = jobs.map(normJob).map(j => ({ ...j, pairs: j.pairs.map(p => ({ b: ref(p.b), a: ref(p.a) })), sb: (j.sb || []).map(ref), sa: (j.sa || []).map(ref), msgShot: ref(j.msgShot) }));
-  const meta = { v: 1, created: Date.now(), cfg: getCfg(), jobs: jobsOut, companies, workers, entries, sites, payments: payments.map(p => ({ ...p, file: ref(p.file) })) };
+  const meta = { v: 1, created: Date.now(), cfg: getCfg(), jobs: jobsOut, companies, workers, entries, sites, materials: materials.map(m => ({ ...m, photo: ref(m.photo) })), payments: payments.map(p => ({ ...p, file: ref(p.file) })) };
   const json = new TextEncoder().encode(JSON.stringify(meta));
   const head = new Uint8Array(12); head.set(new TextEncoder().encode('CLBK0001'), 0); new DataView(head.buffer).setUint32(8, json.length, true);
   return new Blob([head, json, ...blobs], { type: 'application/octet-stream' });
@@ -834,6 +954,7 @@ async function restoreBackup(file) {
   for (const e of meta.entries || []) { if (have.entries.has(e.uid) || wmap[e.wid] === undefined) continue; const o = { ...e }; delete o.id; o.wid = wmap[e.wid]; o.jobId = e.jobId ? (jmap[e.jobId] ?? null) : null; await putRec('entries', o); cnt.entries++; }
   for (const p of meta.payments || []) { if (have.payments.has(p.uid) || wmap[p.wid] === undefined) continue; const o = { ...p }; delete o.id; o.file = await blobOf(p.file); o.wid = wmap[p.wid]; await putRec('payments', o); cnt.payments++; }
   for (const x of meta.sites || []) { if (have.sites.has(x.uid)) continue; const o = { ...x }; delete o.id; await putRec('sites', o); cnt.sites++; }
+  for (const m of meta.materials || []) { if (have.materials.has(m.uid)) continue; const o = { ...m }; delete o.id; o.photo = m.photo ? await blobOf(m.photo) : null; await putRec('materials', o); cnt.materials = (cnt.materials || 0) + 1; }
   const names = new Set([...have.companies.values()].map(c => lc(c.name)));
   for (const c of meta.companies || []) { if (names.has(lc(c.name))) continue; const o = { ...c }; delete o.id; await putRec('companies', o); names.add(lc(c.name)); cnt.companies++; }
   if (meta.cfg) { const cur = getCfg(), nc = { ...cur }; for (const k of Object.keys(meta.cfg)) if (meta.cfg[k] && (!cur[k] || cur[k] === DEF_CFG[k])) nc[k] = meta.cfg[k]; setCfg(nc); }
@@ -1084,6 +1205,20 @@ document.addEventListener('click', async e => {
     else if (a === 'rmmsg') { S.draft.msgShot = null; redrawMsg(); }
     else if (a === 'rmsolo') { S.draft[d.k === 'b' ? 'sb' : 'sa'].splice(+d.i, 1); redrawSolo(); }
     else if (a === 'fst') { S.f.st = d.v; render(); }
+    else if (a === 'gomat') go('mat', { mt: 'buy', mc: 'all', ms: '', inv: {} });
+    else if (a === 'goinv') go('mat', { mt: 'inv', mc: 'all', ms: '', inv: {} });
+    else if (a === 'mtab') { S.mt = d.v; redrawMat(); }
+    else if (a === 'mcat') { S.mc = d.v; redrawMat(); }
+    else if (a === 'newmat') go('matform', { md: newMat() });
+    else if (a === 'matedit') go('matform', { md: (m => ({ ...m, services: [...(m.services || [])], hist: [...(m.hist || [])] }))(S.materials.find(x => x.id == d.id)) });
+    else if (a === 'matbuy') { const r = await getRec('materials', +d.id); r.bought = !r.bought; await putRec('materials', r); await load(); redrawMat(); }
+    else if (a === 'saveinv') await saveInv();
+    else if (a === 'matpdf') await openMaterialsPdf();
+    else if (a === 'mattext') await shareText(matText(matBuyList()));
+    else if (a === 'savemat') await saveMat();
+    else if (a === 'delmat') { if (confirm('Eliminare questo materiale?')) { await delRec('materials', S.md.id); await load(); toast('Eliminato'); goBack(); } }
+    else if (a === 'rmmphoto') { S.md.photo = null; $('#mphoto').innerHTML = mphotoHtml(S.md); }
+    else if (a === 'matsvc') { const b = S.md.services = S.md.services || [], i = b.indexOf(d.v); i < 0 ? b.push(d.v) : b.splice(i, 1); $('#msvc').innerHTML = msvcHtml(S.md); }
     else if (a === 'goagenda') go('agenda', { ag: weekStart(todayStr()) });
     else if (a === 'goincassi') go('incassi');
     else if (a === 'goreport') go('report', { rp: { m: todayStr().slice(0, 7), c: 'all' } });
@@ -1205,6 +1340,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('input', e => {
   const el = e.target, ds = el.dataset;
   if (ds.cl !== undefined) { const c = getCfg(); c[ds.cl] = el.value.trim(); setCfg(c); return; }
+  if (ds.mh !== undefined) { S.inv[ds.mh] = el.value; const m = S.materials.find(x => x.id == ds.mh), n = Math.max(0, (m.par || 0) - (parseFloat(el.value) || 0)), t = $('#mn-' + ds.mh); if (t) { t.textContent = n > 0 ? 'Mancano ' + nf(n) : 'OK ✓'; t.className = n > 0 ? 'bad' : 'ok'; } return; }
   if (ds.sq !== undefined) { S.sq = el.value; const l = $('#slist'); if (l) l.innerHTML = sitesList(S.sites.filter(x => !lc(S.sq) || lc(x.name + ' ' + x.address + ' ' + x.manager).includes(lc(S.sq)))); return; }
   if (ds.fn !== undefined) { S.f.n = el.value; redrawHome(); return; }
   if (ds.fq !== undefined) { S.f.q = el.value; redrawHome(); return; }
@@ -1251,6 +1387,8 @@ document.addEventListener('change', async e => {
   const el = e.target, ds = el.dataset;
   try {
     if (ds.rp) { S.rp[ds.rp] = el.value; render(); return; }
+    if (ds.ms !== undefined) { S.ms = el.value; redrawMat(); return; }
+    if (el.matches('input[data-mphoto]') && el.files[0]) { const f = el.files[0]; el.value = ''; S.md.photo = await resizeBlob(f, 700, 0.82); $('#mphoto').innerHTML = mphotoHtml(S.md); return; }
     if (ds.pr && S.pr) { S.pr[ds.pr] = el.value; render(); return; }
     if (el.matches('[data-jrec],[data-jdue]') && S.job) {
       const rec = await getRec('jobs', S.job.id); normJob(rec);
@@ -1644,8 +1782,21 @@ function drawFlowItem(x, it, links, rects) {
   else if (it.k === 'thead') {
     rr(x, M, Y, W, TH_ - 6, 14); x.fillStyle = C.p; x.fill(); const hy = Y + 25;
     if (it.c === 'j' || it.c === 'jp') { const pr = it.c === 'jp'; T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Indirizzo e servizio', M + 190, hy, 22, '700', C.b); T(x, 'Orario', M + (pr ? 600 : 700), hy, 22, '700', C.b); T(x, 'Ore', M + (pr ? 860 : W - 24), hy, 22, '700', C.b, 'right'); if (pr) T(x, 'Prezzo', M + W - 24, hy, 22, '700', C.b, 'right'); }
+    else if (it.c === 'm') { T(x, 'Prodotto', M + 148, hy, 22, '700', C.b); T(x, 'Link', M + 696, hy, 22, '700', C.b); T(x, 'Quantità', M + W - 24, hy, 22, '700', C.b, 'right'); }
     else if (it.c === 'p') { T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Nota', M + 250, hy, 22, '700', C.b); T(x, 'Importo', M + 760, hy, 22, '700', C.b, 'right'); T(x, 'Ricevuta', M + W - 24, hy, 22, '700', C.b, 'right'); }
     else { T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Luogo', M + 250, hy, 22, '700', C.b); T(x, 'Ore', M + 790, hy, 22, '700', C.b, 'right'); T(x, 'Paga', M + 920, hy, 22, '700', C.b, 'right'); T(x, it.c === 'c' ? 'Coperto' : 'Totale', M + W - 24, hy, 22, '700', C.b, 'right'); }
+  }
+  else if (it.k === 'mcat') { rr(x, M, Y + 8, W, 46, 12); x.fillStyle = C.bd; x.fill(); T(x, it.t.toUpperCase(), M + 24, Y + 32, 22, '800', C.p); }
+  else if (it.k === 'mrow') {
+    const m = it.r, h = it.h, cy = Y + h / 2 - 3, ts = 104, ty = Y + (h - 6 - ts) / 2;
+    if (it.i % 2 === 0) { rr(x, M, Y, W, h - 6, 14); x.fillStyle = C.b; x.fill(); }
+    rr(x, M + 18, ty, ts, ts, 16); x.fillStyle = '#fff'; x.fill();
+    if (it.img) { x.save(); rr(x, M + 18, ty, ts, ts, 16); x.clip(); const s = Math.max(ts / it.img.width, ts / it.img.height), dw = it.img.width * s, dh = it.img.height * s; x.drawImage(it.img, M + 18 + (ts - dw) / 2, ty + (ts - dh) / 2, dw, dh); x.restore(); }
+    x.lineWidth = 2; x.strokeStyle = C.bd; rr(x, M + 18, ty, ts, ts, 16); x.stroke();
+    T(x, m.name, M + 148, cy - 12, fit(x, m.name, 520, 29, '700'), '700', C.ink);
+    const sub = [m.supplier, m.cat].filter(Boolean).join(' • '); T(x, sub, M + 148, cy + 26, fit(x, sub, 520, 21, '400'), '400', C.mu);
+    if (m.link && links) { const pw = 190, px = M + 696, py = Y + (h - 6 - LINKH) / 2; drawPill(x, px, py, pw, 'Apri link', false); rects.push({ X: px, Y: py, w: pw, h: LINKH, url: safeUrl(m.link) }); }
+    const q = nf(matNeed(m)); T(x, q, M + W - 24, cy - 8, 50, '800', C.p, 'right'); T(x, m.unit || 'pz', M + W - 24, cy + 32, 21, '600', C.mu, 'right');
   }
   else if (it.k === 'hrow' || it.k === 'crow') {
     zebra(HR_); const cy = Y + HR_ / 2 - 3;
@@ -1689,7 +1840,7 @@ async function renderFlowPdf(o) {
   const pages = [[]]; let y = o.startY, pi = 0, lastHead = null;
   for (const it of items) {
     if (it.k === 'thead') lastHead = it;
-    if (y + (it.need || it.h) > LIM) { pages.push([]); pi++; y = 200; if (lastHead && ['hrow', 'crow', 'prow', 'jrow'].includes(it.k)) { pages[pi].push({ ...lastHead, y }); y += lastHead.h; } }
+    if (y + (it.need || it.h) > LIM) { pages.push([]); pi++; y = 200; if (lastHead && ['hrow', 'crow', 'prow', 'jrow', 'mrow'].includes(it.k)) { pages[pi].push({ ...lastHead, y }); y += lastHead.h; } }
     pages[pi].push({ ...it, y }); y += it.h;
   }
   const n = pages.length, pdfPages = [], prevs = [];

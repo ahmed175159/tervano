@@ -232,6 +232,22 @@ a.lnk{display:inline-block;background:var(--p);color:var(--b);text-decoration:no
 .msgp{position:relative;border-radius:14px;overflow:hidden;border:1.5px solid var(--bd);background:var(--b);max-width:260px}.msgp img{width:100%;display:block}
 .msgp .xbtn{position:absolute;top:6px;right:6px}
 .clogo{width:44px;height:44px;border-radius:12px;object-fit:contain;background:var(--b);border:1px solid var(--bd);flex:none}
+
+.mrow{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--bd);border-radius:14px;padding:10px;margin-bottom:8px}
+.mrow.done{opacity:.55}.mrow.done .mname{text-decoration:line-through}
+.mck{width:36px;height:36px;border-radius:11px;border:2px solid var(--s);background:#fff;color:transparent;font-size:20px;font-weight:800;flex:none;display:grid;place-items:center;cursor:pointer;padding:0}
+.mck.on{background:var(--p);border-color:var(--p);color:var(--b)}
+.mth{width:60px;height:60px;border-radius:12px;object-fit:cover;background:var(--b);flex:none;display:grid;place-items:center;color:var(--s)}
+.mmain{flex:1;min-width:0;display:flex;gap:10px;align-items:center;cursor:pointer}.mmain>div{min-width:0}
+.mname{font-weight:700;color:var(--p);font-size:15px;display:block;overflow-wrap:anywhere}
+.mmain small{display:block;color:var(--mu);font-size:12px}
+.mmain .lnk{display:inline-block;margin-top:3px;font-size:13px}
+.mq{text-align:center;flex:none;min-width:46px}.mq b{display:block;font-size:22px;color:var(--p)}.mq small{font-size:11px;color:var(--mu)}
+.minv{flex:none;width:92px;text-align:center}.minv input{width:100%;text-align:center;font-size:18px;font-weight:700;padding:8px 4px;border:1.5px solid var(--bd);border-radius:10px;background:var(--c);color:var(--ink)}.minv small{display:block;font-size:11px;margin-top:3px;color:var(--mu)}.minv small.bad{color:var(--dg);font-weight:700}.minv small.ok{color:#1F6B3A;font-weight:700}
+.mcat{margin:14px 2px 8px;font-size:13px;font-weight:800;color:var(--s);letter-spacing:.05em;text-transform:uppercase}
+.mtabs{display:flex;gap:8px;margin:12px 0}.mtabs .chip{flex:1;text-align:center}
+.mph{width:96px;height:96px;border-radius:16px;object-fit:cover;background:var(--b);border:1.5px dashed var(--s);display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--p);font-size:13px;font-weight:600;gap:4px}
+img.mph{border-style:solid}
 </style>
 </head>
 <body>
@@ -244,6 +260,6 @@ addEventListener('unhandledrejection',function(e){__errs.push('Promise: '+((e.re
 async function repairApp(){try{var r=await navigator.serviceWorker.getRegistrations();for(var i=0;i<r.length;i++)await r[i].unregister();var k=await caches.keys();for(var j=0;j<k.length;j++)if(k[j]!=='cl-share')await caches.delete(k[j])}catch(e){}location.replace(location.pathname+'?r='+Date.now())}
 setTimeout(function(){var a=document.getElementById('app');if(a&&!a.innerHTML.trim()){a.innerHTML='<div style="padding:36px 22px;text-align:center;color:#0F4C5C;font-family:sans-serif"><b style="font-size:20px">Tervano Service</b><p style="line-height:1.6">L\u2019app non si \u00e8 avviata. I tuoi dati sono al sicuro.</p><button onclick="repairApp()" style="padding:13px 24px;border-radius:12px;border:0;background:#0F4C5C;color:#fff;font-size:16px">Ripara e riapri</button><p style="font-size:12px;color:#777;margin-top:22px;word-break:break-word">'+(__errs.join(" | ")||'nessun errore rilevato (app.js non caricato?)').replace(/</g,'&lt;')+'</p></div>'}},4000);
 </script>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
