@@ -199,6 +199,7 @@ function go(view, extra = {}, mode = 'push') {
 const goBack = () => { if (S.stack.length) history.back(); else go('home', {}, 'root'); };
 window.addEventListener('popstate', async () => {
   if ($('#modal').innerHTML) { closeModal(); return; }
+  if ($('.psheet')) { $('.psheet').remove(); history.pushState({ v: S.view }, ''); return; }
   if ($('.lb')) { $('.lb').remove(); history.pushState({ v: S.view }, ''); return; }
   await load();
   go(S.stack.pop() || 'home', {}, 'none');
@@ -1336,6 +1337,33 @@ document.addEventListener('click', async e => {
     else if (a === 'bkdl') { download(S.bk.blob, S.bk.name); lsSet('cl_lastbackup', Date.now()); toast('Backup scaricato ✓'); }
   } catch (err) { console.error(err); toast('Errore: ' + (err && err.message || err)); }
 });
+
+
+/* ====== Scelta sorgente foto: Galleria / File / Fotocamera ====== */
+document.addEventListener('click', e => {
+  const el = e.target.closest && e.target.closest('input[type=file]');
+  if (!el || !/image/.test(el.accept || '') || el.matches('[data-video],[data-restore]')) return;
+  if (el._go) { el._go = false; return; }
+  e.preventDefault(); e.stopPropagation();
+  document.querySelectorAll('.psheet').forEach(n => n.remove());
+  const sh = document.createElement('div'); sh.className = 'psheet';
+  sh.innerHTML = `<div class="pbox"><b>Aggiungi foto da...</b>
+    <button data-p="g">🖼️ <span>Galleria<small>le foto del telefono</small></span></button>
+    <button data-p="f">📁 <span>File / Cartella<small>scegli da una cartella</small></span></button>
+    <button data-p="c">📷 <span>Scatta una foto<small>apri la fotocamera</small></span></button>
+    <button class="cx" data-p="x">Annulla</button></div>`;
+  sh.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-p]'), k = b ? b.dataset.p : (ev.target === sh ? 'x' : null); if (!k) return;
+    sh.remove(); if (k === 'x') return;
+    const oa = el.getAttribute('accept');
+    if (k === 'g') { el.setAttribute('accept', 'image/*'); el.removeAttribute('capture'); }
+    else if (k === 'f') { el.removeAttribute('accept'); el.removeAttribute('capture'); }
+    else { el.setAttribute('accept', 'image/*'); el.setAttribute('capture', 'environment'); }
+    el._go = true; el.click();
+    setTimeout(() => { el._go = false; if (oa === null) el.removeAttribute('accept'); else el.setAttribute('accept', oa); el.removeAttribute('capture'); }, 800);
+  });
+  document.body.appendChild(sh);
+}, true);
 
 document.addEventListener('input', e => {
   const el = e.target, ds = el.dataset;

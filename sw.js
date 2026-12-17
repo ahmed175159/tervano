@@ -1,5 +1,5 @@
-const V = 'cleanlog-v13';
-const SHELL = ['./', './index.html', './app.js?v=9', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
+const V = 'cleanlog-v14';
+const SHELL = ['./', './index.html', './app.js?v=10', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => Promise.all(SHELL.map(u => fetch(new Request(u, { cache: 'reload' })).then(r => r.ok ? c.put(u, r) : null).catch(() => null)))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== 'cl-share').map(k => caches.delete(k)))).then(() => self.clients.claim()));
