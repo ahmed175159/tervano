@@ -22,8 +22,9 @@ const wTxt = n => n === 1 ? '1 operatore' : `${n} operatori`;
 const hTxt = h => h === 1 ? '1 ora' : `${nf(h)} ore`;
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { } };
-const SERVICES = ['Pulizia appartamento', 'Pulizia villa', 'Pulizia ufficio / azienda', 'Pulizia post-ristrutturazione', 'Pulizia profonda', 'Pulizia negozio / ristorante', 'Pulizia scale condominiali', 'Altro'];
-const AR2IT = { 'نظافة شقة': SERVICES[0], 'نظافة فيلا': SERVICES[1], 'نظافة مكتب / شركة': SERVICES[2], 'نظافة بعد التشطيب': SERVICES[3], 'نظافة عميقة': SERVICES[4], 'نظافة محل / مطعم': SERVICES[5], 'أخرى': SERVICES[7] };
+const BNB = 'Pulizia appartamento B&B';
+const SERVICES = ['Pulizia appartamento', BNB, 'Pulizia villa', 'Pulizia ufficio / azienda', 'Pulizia post-ristrutturazione', 'Pulizia profonda', 'Pulizia negozio / ristorante', 'Pulizia scale condominiali', 'Altro'];
+const AR2IT = { 'نظافة شقة': 'Pulizia appartamento', 'نظافة فيلا': 'Pulizia villa', 'نظافة مكتب / شركة': 'Pulizia ufficio / azienda', 'نظافة بعد التشطيب': 'Pulizia post-ristrutturazione', 'نظافة عميقة': 'Pulizia profonda', 'نظافة محل / مطعم': 'Pulizia negozio / ristorante', 'أخرى': 'Altro' };
 
 function presetRange(k) {
   const t = new Date(), y = t.getFullYear(), m = t.getMonth();
@@ -75,10 +76,10 @@ const setCfg = c => lsSet(CFG_KEY, JSON.stringify(c));
 const bizName = c => c.name || 'Impresa di pulizie';
 
 /* ====== Database (IndexedDB v3) ====== */
-const STORES = ['jobs', 'companies', 'workers', 'entries', 'payments', 'sites', 'materials'];
+const STORES = ['jobs', 'companies', 'workers', 'entries', 'payments', 'sites', 'materials', 'presets'];
 function showBoot(m) { const a = document.getElementById('app'); if (a) a.innerHTML = `<div style="padding:40px 24px;text-align:center;color:#0F4C5C;font-family:sans-serif"><b style="font-size:20px">Tervano Service</b><p style="line-height:1.6">${m}</p><button onclick="location.reload()" style="padding:12px 24px;border-radius:12px;border:0;background:#0F4C5C;color:#fff;font-size:16px">Riprova</button></div>`; }
 const dbp = new Promise((res, rej) => {
-  const rq = indexedDB.open('cleanlog', 4);
+  const rq = indexedDB.open('cleanlog', 5);
   rq.onupgradeneeded = () => { const db = rq.result; STORES.forEach(s => { if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id', autoIncrement: true }); }); };
   rq.onsuccess = () => { const db = rq.result; db.onversionchange = () => { db.close(); location.reload(); }; res(db); };
   rq.onblocked = () => showBoot('Chiudi le altre schede o finestre di questa app (o chiudi Chrome del tutto) e riapri: serve per aggiornare i dati.');
@@ -108,27 +109,29 @@ function normJob(j) {
   j.service = AR2IT[j.service] || j.service;
   j.crew = j.crew || []; j.rate = j.rate || 0; j.basis = j.basis || 'worker'; j.videos = j.videos || []; j.uploads = j.uploads || {}; j.showHours = j.showHours !== false;
   j.status = j.status || 'done'; j.expenses = j.expenses || []; j.received = j.received || 0; j.due = j.due || ''; j.siteUid = j.siteUid || ''; j.time = j.time || ''; j.timeEnd = j.timeEnd || ''; j.ownerName = j.ownerName || ''; j.ownerPhone = j.ownerPhone || ''; j.floor = j.floor || ''; j.msgShot = j.msgShot || null; j.sb = j.sb || []; j.sa = j.sa || [];
+  if (j.bnb) j.bnb = Object.assign(newBnb(), j.bnb);
+  else j.bnb = null;
   return j;
 }
 const photoCount = j => j.pairs.reduce((a, p) => a + (p.b ? 1 : 0) + (p.a ? 1 : 0), 0) + (j.sb || []).length + (j.sa || []).length;
 
 /* ====== Stato ====== */
 const S = {
-  view: 'home', tab: 'home', stack: [], jobs: [], companies: [], workers: [], entries: [], payments: [], sites: [], materials: [], mt: 'buy', mc: 'all', ms: '', md: null, inv: {}, ag: null, sd: null, pr: { co: '', from: '', to: '', price: false, iva: false }, rp: { m: '', c: 'all' }, site: null,
+  view: 'home', tab: 'home', stack: [], jobs: [], companies: [], workers: [], entries: [], payments: [], sites: [], materials: [], presets: [], bpsel: '', mt: 'buy', mc: 'all', ms: '', md: null, inv: {}, ag: null, sd: null, pr: { co: '', from: '', to: '', price: false, iva: false }, rp: { m: '', c: 'all' }, site: null,
   f: { q: '', n: '', st: 'all', from: '', to: '', company: 'all' }, wp: 'all', wid: null,
   job: null, draft: null, cd: null, wd: null, ed: null, pd: null, cfgDraft: null,
   urls: [], pu: [], pdf: null, mUrls: [], bk: null
 };
 async function load() {
-  const [jobs, companies, workers, entries, payments, sites, materials] = await Promise.all(STORES.map(raw));
-  for (const [st, arr] of [['jobs', jobs], ['companies', companies], ['workers', workers], ['entries', entries], ['payments', payments], ['sites', sites], ['materials', materials]])
+  const [jobs, companies, workers, entries, payments, sites, materials, presets] = await Promise.all(STORES.map(raw));
+  for (const [st, arr] of [['jobs', jobs], ['companies', companies], ['workers', workers], ['entries', entries], ['payments', payments], ['sites', sites], ['materials', materials], ['presets', presets]])
     for (const r of arr) if (!r.uid) { r.uid = uid(); await putRec(st, r); }
   jobs.map(normJob);
   { const by = {}; for (const j of jobs) (by[lc(j.client)] = by[lc(j.client)] || []).push(j);
     for (const k in by) { const g = by[k]; let mx = Math.max(0, ...g.map(j => j.no || 0));
       for (const j of g.filter(j => !j.no).sort((a, b) => (a.created || 0) - (b.created || 0) || (a.date || '').localeCompare(b.date || '') || a.id - b.id)) { j.no = ++mx; await putRec('jobs', j); } } }
   S.jobs = jobs.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id);
-  S.companies = companies; S.workers = workers; S.entries = entries; S.payments = payments; S.sites = sites.sort((a, b) => a.name.localeCompare(b.name)); S.materials = materials.map(m => Object.assign({ cat: 'Altro', par: 0, have: 0, unit: 'pz', price: 0, supplier: '', link: '', photo: null, services: [], bought: false, hist: [] }, m));
+  S.companies = companies; S.workers = workers; S.entries = entries; S.payments = payments; S.sites = sites.sort((a, b) => a.name.localeCompare(b.name)); S.presets = presets.sort((a, b) => a.name.localeCompare(b.name)); S.materials = materials.map(m => Object.assign({ cat: 'Altro', par: 0, have: 0, unit: 'pz', price: 0, supplier: '', link: '', photo: null, services: [], bought: false, hist: [] }, m));
   const have = new Set(S.companies.map(c => lc(c.name)));
   for (const j of S.jobs) if (j.client && !have.has(lc(j.client))) {
     const c = { uid: uid(), name: j.client, rate: j.rate || 0, basis: j.basis || 'worker', note: '' };
@@ -143,7 +146,7 @@ const workerOf = id => S.workers.find(w => w.id === id);
 /* ====== Calcoli ====== */
 const sumHours = js => js.reduce((a, j) => a + j.workers * j.hours, 0);
 const billHours = j => j.basis === 'flat' ? 1 : j.basis === 'job' ? j.hours : j.workers * j.hours;
-const revenue = j => j.rate > 0 ? billHours(j) * j.rate : 0;
+const revenue = j => (j.rate > 0 ? billHours(j) * j.rate : 0) + bnbExtra(j);
 const isSelf = wid => { const w = S.workers.find(x => x.id === wid); return !!w && (w.self === true || /^ahmed\s+khaled$/i.test((w.name || '').trim())); };
 const crewCost = j => (j.crew || []).reduce((a, c) => a + (isSelf(c.wid) ? 0 : c.hours * c.rate), 0);
 const STATUS = { new: 'Nuovo', agreed: 'Concordato', progress: 'In corso', done: 'Finito', sent: 'Rapporto inviato', paid: 'Pagato' };
@@ -457,7 +460,7 @@ function soloHtml() {
 }
 const redrawSolo = () => { const e = $('#solo'); if (e) e.innerHTML = soloHtml(); };
 const redrawPairs = () => { $('#pairs').innerHTML = pairsHtml(); };
-const draftJob = () => { const d = S.draft; return { workers: d.workers, hours: d.hours, rate: d.rate || 0, basis: jobBasis(d), crew: d.crew, expenses: d.expenses || [] }; };
+const draftJob = () => { const d = S.draft; return { workers: d.workers, hours: d.hours, rate: d.rate || 0, basis: jobBasis(d), crew: d.crew, expenses: d.expenses || [], bnb: d.service === BNB ? d.bnb : null }; };
 const jobBasis = d => { const cb = (compOf(d.client) || {}).basis || 'worker'; return d.flat ? 'flat' : cb === 'flat' ? 'worker' : cb; };
 const priceHtml = () => { const d = S.draft; return `<div class="chips tight"><button type="button" class="chip ${d.flat ? '' : 'on'}" data-act="setflat" data-v="0">Tariffa oraria</button><button type="button" class="chip ${d.flat ? 'on' : ''}" data-act="setflat" data-v="1">Prezzo a corpo</button></div>
       <label class="f">${d.flat ? 'Prezzo totale del lavoro (€)' : 'Tariffa oraria dell’azienda (€/ora)'}</label>
@@ -499,12 +502,13 @@ VIEWS.form = () => {
       <div><label class="f">Tipo di servizio</label><select class="in" data-f="service">${SERVICES.map(s => `<option ${s === d.service ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>
       <div id="svc-other" ${d.service === 'Altro' ? '' : 'hidden'}><label class="f">Che tipo di lavoro? (appare nel PDF)</label><input class="in" data-f="serviceOther" value="${esc(d.serviceOther || '')}" placeholder="Es: Pulizia vetrate, sgombero cantina"></div>
       ${S.sites.length ? `<label class="f">Condominio / sede (facoltativo)</label><select class="in" data-f="siteUid"><option value="">— nessuno —</option>${S.sites.map(x => `<option value="${x.uid}" ${x.uid === d.siteUid ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
-      <label class="f">Indirizzo / luogo</label>
+      <label class="f" id="lbl-loc">${d.service === BNB ? 'Indirizzo appartamento' : 'Indirizzo / luogo'}</label>
       <input class="in" data-f="location" value="${esc(d.location)}" placeholder="Es: Via Roma 12, interno 3">
       <label class="f">Stato del lavoro</label><select class="in" data-f="status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${k === d.status ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <div class="two"><div><label class="f">Dalle ore (facoltativo)</label><input class="in" type="time" data-f="time" value="${esc(d.time)}"></div>
       <div><label class="f">Alle ore (facoltativo)</label><input class="in" type="time" data-f="timeEnd" value="${esc(d.timeEnd)}"></div></div>
     </div>
+    ${bnbFormHtml()}
     <div class="card priv"><h2>Contatto sul posto <small>privato • non nel PDF</small></h2>
       <label class="f">Nome del proprietario / referente</label><input class="in" data-f="ownerName" value="${esc(d.ownerName)}" placeholder="Es: Signora Rossi">
       <div class="two"><div><label class="f">Telefono</label><input class="in" inputmode="tel" data-f="ownerPhone" value="${esc(d.ownerPhone)}" placeholder="+39 ..."></div>
@@ -555,7 +559,7 @@ VIEWS.form = () => {
       <div id="vids">${vidsHtml()}</div><div class="hint" style="margin-top:10px">Massimo 100 MB per video. Il video viene caricato subito su Cloudinary: serve la connessione.</div>`
       : `<div class="hint">Per aggiungere video e link alle foto nel PDF, configura i <b>Link online</b>.</div><button class="chip on" data-act="gocloud">Configura link online</button>`}
     </div>
-    <div class="card"><h2>Note (facoltativo)</h2><textarea class="in" data-f="notes" placeholder="Altri dettagli da inserire nel rapporto">${esc(d.notes)}</textarea></div>
+    <div class="card"><h2 id="lbl-notes">${d.service === BNB ? 'Note aggiuntive (facoltativo)' : 'Note (facoltativo)'}</h2><textarea class="in" data-f="notes" placeholder="Altri dettagli da inserire nel rapporto">${esc(d.notes)}</textarea></div>
   </div>
   <div class="bbar"><button class="btn" data-act="save">Salva lavoro</button></div>`;
 };
@@ -579,6 +583,7 @@ VIEWS.detail = () => {
       <div class="full dark"><small>Totale ore di lavoro</small><b>${nf(j.workers * j.hours)} ore di lavoro</b></div>
       ${j.notes ? `<div class="full"><small>Note</small><b style="font-weight:600;color:var(--ink)">${linkText(j.notes).replace(/\n/g, '<br>')}</b></div>` : ''}
     </div></div>
+    ${bnbDetailHtml(j)}
     ${j.ownerName || j.ownerPhone || j.floor || j.msgShot ? `<div class="card priv"><h2>Contatto sul posto <small>privato • non nel PDF</small></h2>
       ${j.ownerName ? `<div class="li slim"><div><small>Referente</small><b>${esc(j.ownerName)}</b></div>${j.floor ? `<div class="amt"><small>Piano / interno</small><b>${esc(j.floor)}</b></div>` : ''}</div>` : j.floor ? `<div class="li slim"><div><small>Piano / interno</small><b>${esc(j.floor)}</b></div></div>` : ''}
       ${j.ownerPhone ? `<a class="btn gold addpair" data-act="link" href="${esc(telHref(j.ownerPhone))}" style="text-decoration:none;margin-top:10px">${esc(j.ownerPhone)} • Chiama</a>` : ''}
@@ -902,11 +907,11 @@ VIEWS.settings = () => {
 
 /* --- backup: file unico con foto (formato binario CLBK0001) --- */
 async function buildBackup() {
-  const [jobs, companies, workers, entries, payments, sites, materials] = (await Promise.all(STORES.map(raw)));
+  const [jobs, companies, workers, entries, payments, sites, materials, presets] = (await Promise.all(STORES.map(raw)));
   const blobs = []; let off = 0;
   const ref = b => { if (!b) return null; const r = { o: off, l: b.size, t: b.type }; blobs.push(b); off += b.size; return r; };
   const jobsOut = jobs.map(normJob).map(j => ({ ...j, pairs: j.pairs.map(p => ({ b: ref(p.b), a: ref(p.a) })), sb: (j.sb || []).map(ref), sa: (j.sa || []).map(ref), msgShot: ref(j.msgShot) }));
-  const meta = { v: 1, created: Date.now(), cfg: getCfg(), jobs: jobsOut, companies, workers, entries, sites, materials: materials.map(m => ({ ...m, photo: ref(m.photo) })), payments: payments.map(p => ({ ...p, file: ref(p.file) })) };
+  const meta = { v: 1, created: Date.now(), cfg: getCfg(), jobs: jobsOut, companies, workers, entries, sites, presets, materials: materials.map(m => ({ ...m, photo: ref(m.photo) })), payments: payments.map(p => ({ ...p, file: ref(p.file) })) };
   const json = new TextEncoder().encode(JSON.stringify(meta));
   const head = new Uint8Array(12); head.set(new TextEncoder().encode('CLBK0001'), 0); new DataView(head.buffer).setUint32(8, json.length, true);
   return new Blob([head, json, ...blobs], { type: 'application/octet-stream' });
@@ -956,6 +961,7 @@ async function restoreBackup(file) {
   for (const p of meta.payments || []) { if (have.payments.has(p.uid) || wmap[p.wid] === undefined) continue; const o = { ...p }; delete o.id; o.file = await blobOf(p.file); o.wid = wmap[p.wid]; await putRec('payments', o); cnt.payments++; }
   for (const x of meta.sites || []) { if (have.sites.has(x.uid)) continue; const o = { ...x }; delete o.id; await putRec('sites', o); cnt.sites++; }
   for (const m of meta.materials || []) { if (have.materials.has(m.uid)) continue; const o = { ...m }; delete o.id; o.photo = m.photo ? await blobOf(m.photo) : null; await putRec('materials', o); cnt.materials = (cnt.materials || 0) + 1; }
+  for (const p of meta.presets || []) { if (have.presets.has(p.uid)) continue; const o = { ...p }; delete o.id; await putRec('presets', o); }
   const names = new Set([...have.companies.values()].map(c => lc(c.name)));
   for (const c of meta.companies || []) { if (names.has(lc(c.name))) continue; const o = { ...c }; delete o.id; await putRec('companies', o); names.add(lc(c.name)); cnt.companies++; }
   if (meta.cfg) { const cur = getCfg(), nc = { ...cur }; for (const k of Object.keys(meta.cfg)) if (meta.cfg[k] && (!cur[k] || cur[k] === DEF_CFG[k])) nc[k] = meta.cfg[k]; setCfg(nc); }
@@ -1176,7 +1182,7 @@ function workerSummary(w) {
 }
 
 /* ====== Eventi ====== */
-const newJobDraft = () => ({ ownerName: '', ownerPhone: '', floor: '', timeEnd: '', msgShot: null, sb: [], sa: [], status: 'done', due: '', received: 0, expenses: [], siteUid: '', time: '', showHours: true, flat: false, serviceOther: '', client: S.f.company !== 'all' ? S.f.company : '', date: todayStr(), location: '', service: SERVICES[0], workers: 2, hours: 4, notes: '', pairs: [], rate: 0, crew: [], videos: [], uploads: {} });
+const newJobDraft = () => ({ bnb: null, ownerName: '', ownerPhone: '', floor: '', timeEnd: '', msgShot: null, sb: [], sa: [], status: 'done', due: '', received: 0, expenses: [], siteUid: '', time: '', showHours: true, flat: false, serviceOther: '', client: S.f.company !== 'all' ? S.f.company : '', date: todayStr(), location: '', service: SERVICES[0], workers: 2, hours: 4, notes: '', pairs: [], rate: 0, crew: [], videos: [], uploads: {} });
 function applyCompanyRate() {
   const d = S.draft, c = compOf(d.client);
   if (c && !d.flatTouched && !d.id) d.flat = c.basis === 'flat';
@@ -1238,10 +1244,10 @@ document.addEventListener('click', async e => {
     else if (a === 'setstatus' || a === 'markpaid') await setStatus(S.job.id, a === 'markpaid' ? 'paid' : d.v);
     else if (a === 'addexp') { S.draft.expenses.push({ id: uid(), label: '', amount: 0 }); redrawExp(); }
     else if (a === 'rmexp') { S.draft.expenses.splice(+d.i, 1); redrawExp(); }
-    else if (a === 'setflat') { S.draft.flat = d.v === '1'; S.draft.flatTouched = true; const pb = $('#f-pricebox'); if (pb) pb.innerHTML = priceHtml(); updateSums(); }
+    else if (a === 'setflat') { S.draft.flat = d.v === '1'; S.draft.flatTouched = true; const pb = $('#f-pricebox'); if (pb) pb.innerHTML = priceHtml(); bnbRefresh(); updateSums(); }
     else if (a === 'swhours') { S.draft.showHours = S.draft.showHours === false; $('#hrs-sw').classList.toggle('on', S.draft.showHours); $('#hrs-meta').textContent = S.draft.showHours ? 'Visibili nel rapporto' : 'Nascosti: il cliente non vede operatori e ore'; }
     else if (a === 'hourstoggle') { const rec = await getRec('jobs', S.job.id); rec.showHours = rec.showHours === false; await putRec('jobs', rec); await load(); S.job = S.jobs.find(j => j.id === rec.id) || S.job; render(); toast(rec.showHours ? 'Operatori e ore visibili nel PDF' : 'Operatori e ore nascosti nel PDF'); }
-    else if (a === 'edit') go('form', { draft: { ...S.job, rateTouched: true, flat: S.job.basis === 'flat', flatTouched: true, expenses: S.job.expenses.map(x => ({ ...x })), service: SERVICES.includes(S.job.service) ? S.job.service : 'Altro', serviceOther: SERVICES.includes(S.job.service) ? '' : S.job.service, pairs: S.job.pairs.map(p => ({ b: p.b, a: p.a })), sb: (S.job.sb || []).slice(), sa: (S.job.sa || []).slice(), crew: S.job.crew.map(c => ({ ...c })), videos: S.job.videos.map(v => ({ ...v })), uploads: { ...S.job.uploads } } });
+    else if (a === 'edit') go('form', { draft: { ...S.job, rateTouched: true, flat: S.job.basis === 'flat', flatTouched: true, expenses: S.job.expenses.map(x => ({ ...x })), service: SERVICES.includes(S.job.service) ? S.job.service : 'Altro', serviceOther: SERVICES.includes(S.job.service) ? '' : S.job.service, pairs: S.job.pairs.map(p => ({ b: p.b, a: p.a })), sb: (S.job.sb || []).slice(), sa: (S.job.sa || []).slice(), crew: S.job.crew.map(c => ({ ...c })), videos: S.job.videos.map(v => ({ ...v })), uploads: { ...S.job.uploads }, bnb: S.job.bnb ? JSON.parse(JSON.stringify(S.job.bnb)) : null } });
     else if (a === 'pickclient') { S.draft.client = d.v; $('#f-client').value = d.v; applyCompanyRate(); }
     else if (a === 'step') {
       const f = d.f, dl = parseFloat(d.d), min = f === 'workers' ? 1 : 0.5;
@@ -1260,6 +1266,11 @@ document.addEventListener('click', async e => {
     else if (a === 'rmslot') { S.draft.pairs[+d.i][d.k] = null; redrawPairs(); }
     else if (a === 'rmpair') { S.draft.pairs.splice(+d.i, 1); redrawPairs(); }
     else if (a === 'addpair') { S.draft.pairs.push({ b: null, a: null }); redrawPairs(); }
+    else if (bnbClick(a, d)) { }
+    else if (a === 'bnbsavepreset') await bnbSavePreset();
+    else if (a === 'bnbdelpreset') { const p = S.presets.find(x => x.uid === S.bpsel); if (p && confirm('Eliminare il preset “' + p.name + '”?')) { await delRec('presets', p.id); S.bpsel = ''; await load(); $('#bnb-preset').innerHTML = bnbPresetHtml(); toast('Preset eliminato'); } }
+    else if (a === 'bnbded') bnbDedSheet(S.job);
+    else if (a === 'dedok') await bnbDedApply(+d.id);
     else if (a === 'save') await saveJob();
     else if (a === 'zoom') { const lb = document.createElement('div'); lb.className = 'lb'; lb.innerHTML = `<button type="button" class="lbx" aria-label="Chiudi">✕</button><div class="lbc"><img src="${d.src}" alt=""></div>`; lb.querySelector('.lbx').onclick = () => lb.remove(); lb.querySelector('.lbc').onclick = ev => { if (ev.target.tagName === 'IMG') lb.classList.toggle('z'); else lb.remove(); }; document.body.appendChild(lb); }
     else if (a === 'pdf') await openPreview(+d.id);
@@ -1374,10 +1385,14 @@ document.addEventListener('input', e => {
   if (ds.fq !== undefined) { S.f.q = el.value; redrawHome(); return; }
   if (ds.fd) { S.f[ds.fd] = el.value; redrawHome(); return; }
   if (ds.ct !== undefined && S.cd) { const [i, k] = ds.ct.split(':'); if (S.cd.contacts[+i]) S.cd.contacts[+i][k] = el.value; return; }
+  if (bnbInput(el)) return;
   if (ds.f && S.draft) {
     const f = ds.f, v = el.value, numeric = ['workers', 'hours', 'rate'].includes(f);
     S.draft[f] = numeric ? (parseFloat(v) || 0) : v;
-    if (f === 'service') { const so = $('#svc-other'); if (so) so.hidden = v !== 'Altro'; }
+    if (f === 'rate' || f === 'floor') syncDup(f, el);
+    if (f === 'rate') { const xt = $('#bnb-xtot'); if (xt && S.draft.bnb) xt.innerHTML = bnbXTot(); }
+    if (f === 'service') { onServiceChange(v); return; }
+    if (f === 'timeEnd' || f === 'time') { const t = $('#bnb-time'); if (t && S.draft.bnb) t.innerHTML = bnbTimeHtml(); }
     if (f === 'rate') S.draft.rateTouched = true;
     if (f === 'siteUid') { const x = siteOf(v); if (x) { const d = S.draft; d.location = x.address || x.name; if (x.client) { d.client = x.client; d.rateTouched = false; } if (!d.id && d.service === SERVICES[0]) d.service = 'Pulizia scale condominiali'; const y = scrollY; render(); scrollTo(0, y); if (x.client) applyCompanyRate(); } return; }
     if (f === 'hours') { S.draft.crew.forEach(c => { if (!c.ht) c.hours = S.draft.hours; }); redrawCrew(); }
@@ -1414,6 +1429,7 @@ async function addBulk(k, files) {
 document.addEventListener('change', async e => {
   const el = e.target, ds = el.dataset;
   try {
+    if (ds.bps !== undefined) { bnbApplyPreset(el.value); return; }
     if (ds.rp) { S.rp[ds.rp] = el.value; render(); return; }
     if (ds.ms !== undefined) { S.ms = el.value; redrawMat(); return; }
     if (el.matches('input[data-mphoto]') && el.files[0]) { const f = el.files[0]; el.value = ''; S.md.photo = await resizeBlob(f, 700, 0.82); $('#mphoto').innerHTML = mphotoHtml(S.md); return; }
@@ -1531,13 +1547,200 @@ async function saveJob() {
     service: d.service === 'Altro' ? ((d.serviceOther || '').trim() || 'Altro') : d.service, showHours: d.showHours !== false, workers: Math.round(d.workers), hours: d.hours, notes: (d.notes || '').trim(),
     rate: d.rate || 0, basis: jobBasis(d), crew,
     videos: (d.videos || []).filter(v => v.url).map(v => ({ id: v.id, name: v.name, size: v.size, url: v.url })), uploads: d.uploads || {},
-    pairs, sb, sa, ownerName: (d.ownerName || '').trim(), ownerPhone: (d.ownerPhone || '').trim(), floor: (d.floor || '').trim(), timeEnd: d.timeEnd || '', msgShot: d.msgShot || null, thumb: first ? await makeThumb(first) : '', created: d.created || Date.now()
+    pairs, sb, sa, bnb: d.service === BNB ? cleanBnb(d.bnb) : null, ownerName: (d.ownerName || '').trim(), ownerPhone: (d.ownerPhone || '').trim(), floor: (d.floor || '').trim(), timeEnd: d.timeEnd || '', msgShot: d.msgShot || null, thumb: first ? await makeThumb(first) : '', created: d.created || Date.now()
   };
   const id = await putRec('jobs', job); job.id = d.id || id;
   await syncEntries(job);
   await load();
   toast('Salvato ✓');
   go('detail', { job: S.jobs.find(j => j.id === job.id) }, 'replace');
+}
+
+/* ====== B&B: dettagli appartamento, biancheria, rifornimenti, checklist, preset, extra, magazzino ====== */
+const BL = [['dbl', 'Set letto matrimoniale', 'set'], ['sgl', 'Set letto singolo', 'set'], ['pil', 'Federe extra', 'pz'], ['tl', 'Asciugamani grandi', 'pz'], ['ts', 'Asciugamani piccoli', 'pz'], ['mat', 'Tappetini bagno', 'pz']];
+const BS = [['tp', 'Rotoli carta igienica', 'rotoli'], ['cof', 'Caffè / capsule', 'capsule'], ['sug', 'Zucchero', 'bustine'], ['hs', 'Sapone mani', 'flaconi'], ['sh', 'Sapone / bagnoschiuma', 'flaconi'], ['shp', 'Shampoo', 'flaconi'], ['bag', 'Sacchetti immondizia', 'pz']];
+const BC = [['beds', 'Letti rifatti'], ['bath', 'Bagno pulito'], ['lin', 'Biancheria sistemata'], ['sup', 'Rifornimenti completati'], ['fin', 'Controllo finale']];
+const newBnb = () => ({ apt: '', guests: 0, beds: 0, workMin: null, linen: {}, sup: {}, chk: {}, extras: [], ded: {} });
+const cleanBnb = b => { b = b || newBnb(); const nz = o => { const r = {}; Object.keys(o || {}).forEach(k => { if ((o[k] || 0) > 0) r[k] = o[k]; }); return r; };
+  return { apt: (b.apt || '').trim(), guests: b.guests || 0, beds: b.beds || 0, workMin: b.workMin == null ? null : b.workMin, linen: nz(b.linen), sup: nz(b.sup), chk: Object.fromEntries(Object.entries(b.chk || {}).filter(([, v]) => v)), extras: (b.extras || []).filter(x => (x.label || '').trim() || x.amount > 0).map(x => ({ label: (x.label || '').trim(), amount: x.amount || 0 })), ded: b.ded || {} }; };
+const bnbExtra = j => j && j.bnb ? (j.bnb.extras || []).reduce((a, e) => a + (e.amount || 0), 0) : 0;
+const bnbQ = (b, g, k) => g === 'r' ? (b[k] || 0) : ((b[g] || {})[k] || 0);
+const bnbDone = b => BC.filter(([k]) => (b.chk || {})[k]).length;
+const minsBetween = (a, b) => { if (!a || !b) return null; const [h1, m1] = a.split(':').map(Number), [h2, m2] = b.split(':').map(Number); if ([h1, m1, h2, m2].some(isNaN)) return null; let d = h2 * 60 + m2 - (h1 * 60 + m1); if (d < 0) d += 1440; return d; };
+const fmtMin = m => m == null ? '—' : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+const bnbMins = (b, j) => b && b.workMin != null ? b.workMin : minsBetween(j.time, j.timeEnd);
+const bnbList = (b, defs, g) => defs.filter(([k]) => bnbQ(b, g, k) > 0);
+
+/* --- form --- */
+const bqHtml = (g, k, label, unit, v) => `<div class="bq"><div><b>${label}</b>${unit ? `<small>${unit}</small>` : ''}</div><div class="step"><button type="button" data-act="bq" data-g="${g}" data-k="${k}" data-d="-1" aria-label="Meno">−</button><input type="number" inputmode="numeric" min="0" step="1" data-bq="${g}.${k}" value="${v}"><button type="button" data-act="bq" data-g="${g}" data-k="${k}" data-d="1" aria-label="Più">+</button></div></div>`;
+function bnbPriceHtml() {
+  const d = S.draft;
+  return `<label class="f">${d.flat ? 'Prezzo concordato per appartamento (€)' : 'Tariffa oraria (€/ora) — scegli “Prezzo a corpo” in Incasso per un prezzo fisso'}</label><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-f="rate" value="${d.rate || ''}" placeholder="Es: 45">`;
+}
+function bnbTimeHtml() {
+  const d = S.draft, b = d.bnb, auto = minsBetween(d.time, d.timeEnd), eff = bnbMins(b, d), wm = b.workMin;
+  return `<div class="meta">${auto == null ? 'Inserisci “Dalle ore” e “Alle ore” qui sopra per il calcolo automatico.' : 'Durata calcolata: <b>' + fmtMin(auto) + '</b>'}</div>
+    <label class="f">Tempo effettivo di lavoro (modificabile)</label>
+    <div class="two"><div><input class="in" type="number" inputmode="numeric" min="0" step="1" data-bw="h" value="${wm == null ? '' : Math.floor(wm / 60)}" placeholder="${auto == null ? 'ore' : Math.floor(auto / 60) + ' ore'}"></div>
+    <div><input class="in" type="number" inputmode="numeric" min="0" max="59" step="1" data-bw="m" value="${wm == null ? '' : wm % 60}" placeholder="${auto == null ? 'minuti' : (auto % 60) + ' min'}"></div></div>
+    <div class="meta" style="margin-top:6px">Tempo registrato: <b>${fmtMin(eff)}</b>${wm == null && auto != null ? ' (automatico)' : ''}</div>
+    ${eff > 0 ? `<button type="button" class="chip" style="margin-top:8px" data-act="bnbhours">Usa ${nf(Math.max(.5, Math.round(eff / 30) / 2))} h come ore di lavoro</button>` : ''}`;
+}
+function bnbExtrasHtml() {
+  const d = S.draft, b = d.bnb, ex = (b.extras || []).reduce((a, e) => a + (e.amount || 0), 0), base = d.flat && d.rate > 0 ? d.rate : 0;
+  return (b.extras || []).map((x, i) => `<div class="two" style="grid-template-columns:1fr 110px 42px;align-items:end;margin-bottom:8px"><div><input class="in" data-bx="${i}:label" value="${esc(x.label)}" placeholder="Descrizione (es: pulizia forno)"></div><div><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-bx="${i}:amount" value="${x.amount || ''}" placeholder="€"></div><button type="button" class="icon-btn" data-act="bnbrmx" data-i="${i}" aria-label="Rimuovi">${ic('x')}</button></div>`).join('')
+    + `<button type="button" class="btn sec addpair" data-act="bnbaddx">${ic('plus')} Aggiungi extra</button>`
+    + `<div class="meta" id="bnb-xtot" style="margin-top:10px">${bnbXTot()}</div>`;
+}
+function bnbXTot() { const d = S.draft, b = d.bnb, ex = (b.extras || []).reduce((a, e) => a + (e.amount || 0), 0), base = d.flat && d.rate > 0 ? d.rate : 0; return ex > 0 || base > 0 ? `${d.flat ? 'Prezzo concordato ' + eur(base) : ''}${ex > 0 ? ' + extra ' + eur(ex) : ''} = <b>Totale ${eur(base + ex)}</b>` : ''; }
+const bnbChkHtml = () => { const b = S.draft.bnb, n = bnbDone(b);
+  return `<div class="chips tight" style="flex-wrap:wrap;overflow:visible">${BC.map(([k, l]) => `<button type="button" class="chip ${(b.chk || {})[k] ? 'on' : ''}" data-act="bchk" data-k="${k}">${(b.chk || {})[k] ? '✓ ' : ''}${l}</button>`).join('')}</div>
+  <div class="bprog"><i style="width:${n * 20}%"></i></div><div class="meta">${n === BC.length ? 'Completato ✓' : n + ' di ' + BC.length + ' completati'} — puoi salvare anche se non è finito</div>`; };
+const bnbPresetHtml = () => { const sel = S.bpsel || '';
+  return `<label class="f">Appartamento salvato (preset)</label><div style="display:flex;gap:8px"><select class="in" data-bps style="flex:1"><option value="">— nuovo appartamento —</option>${S.presets.map(p => `<option value="${p.uid}" ${p.uid === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>${sel ? `<button type="button" class="chip" data-act="bnbdelpreset">Elimina</button>` : ''}</div>`; };
+function bnbFormHtml() {
+  const d = S.draft, b = d.bnb || (d.bnb = newBnb());
+  return `<div id="bnb" ${d.service === BNB ? '' : 'hidden'}>
+    <div class="card"><h2>Dettagli B&B <small>appartamento</small></h2>
+      <div id="bnb-preset">${bnbPresetHtml()}</div>
+      <label class="f">Nome / riferimento appartamento</label><input class="in" data-bnb="apt" value="${esc(b.apt)}" placeholder="Es: Casa Rossi, Appartamento Duomo">
+      <div class="meta" style="margin-top:6px">L’indirizzo si scrive nel campo “Indirizzo appartamento” qui sopra.</div>
+      <div class="two"><div><label class="f">Numero / interno</label><input class="in" data-f="floor" value="${esc(d.floor)}" placeholder="Es: Int. 7"></div>
+      <div><label class="f">Numero ospiti</label><div class="step"><button type="button" data-act="bq" data-g="r" data-k="guests" data-d="-1">−</button><input type="number" inputmode="numeric" min="0" data-bq="r.guests" value="${b.guests || 0}"><button type="button" data-act="bq" data-g="r" data-k="guests" data-d="1">+</button></div></div></div>
+      <div id="bnb-price">${bnbPriceHtml()}</div>
+      <div id="bnb-time" style="margin-top:4px">${bnbTimeHtml()}</div>
+      <button type="button" class="chip" style="margin-top:12px" data-act="bnbsavepreset">★ Salva come preset</button>
+    </div>
+    <div class="card"><h2>Biancheria</h2>
+      ${BL.map(([k, l, u]) => bqHtml('linen', k, l, u, bnbQ(b, 'linen', k))).join('')}
+      ${bqHtml('r', 'beds', 'Letti preparati <i style="font-weight:400;color:var(--mu)">(facoltativo)</i>', '', b.beds || 0)}
+    </div>
+    <div class="card"><h2>Materiale e rifornimenti <small>quanto lasci</small></h2>
+      ${BS.map(([k, l, u]) => bqHtml('sup', k, l, u, bnbQ(b, 'sup', k))).join('')}
+      <div class="hint" style="margin-top:8px">Non viene addebitato nulla. Dopo il salvataggio, nel dettaglio del lavoro puoi scalare i rifornimenti dal magazzino (con conferma).</div>
+    </div>
+    <div class="card"><h2>Controllo finale B&B <small>facoltativo</small></h2><div id="bnb-chk">${bnbChkHtml()}</div></div>
+    <div class="card priv"><h2>Extra <small>lavori aggiuntivi • privato</small></h2><div id="bnb-extras">${bnbExtrasHtml()}</div></div>
+  </div>`;
+}
+const bnbRefresh = () => { const t = $('#bnb-time'); if (t) t.innerHTML = bnbTimeHtml(); const e = $('#bnb-extras'); if (e) e.innerHTML = bnbExtrasHtml(); const p = $('#bnb-price'); if (p) p.innerHTML = bnbPriceHtml(); };
+function onServiceChange(v) {
+  const d = S.draft, so = $('#svc-other'); if (so) so.hidden = v !== 'Altro';
+  const bx = $('#bnb'); if (bx) bx.hidden = v !== BNB;
+  const ll = $('#lbl-loc'); if (ll) ll.textContent = v === BNB ? 'Indirizzo appartamento' : 'Indirizzo / luogo';
+  const nl = $('#lbl-notes'); if (nl) nl.textContent = v === BNB ? 'Note aggiuntive (facoltativo)' : 'Note (facoltativo)';
+  if (v === BNB) { d.bnb = d.bnb || newBnb(); if (!d.flatTouched && !d.flat) { d.flat = true; d.bnbAutoFlat = true; } }
+  else if (d.bnbAutoFlat && !d.flatTouched) { d.flat = false; d.bnbAutoFlat = false; }
+  const pb = $('#f-pricebox'); if (pb) pb.innerHTML = priceHtml(); bnbRefresh(); updateSums();
+}
+/* sincronizza i campi doppi (piano/interno e prezzo) */
+const syncDup = (f, el) => document.querySelectorAll(`[data-f="${f}"]`).forEach(o => { if (o !== el) o.value = el.value; });
+function bnbInput(el) { /* ritorna true se gestito */
+  const ds = el.dataset, b = S.draft && S.draft.bnb;
+  if (ds.bq !== undefined && b) { const [g, k] = ds.bq.split('.'), v = Math.max(0, Math.round(parseFloat(el.value) || 0)); if (g === 'r') b[k] = v; else (b[g] = b[g] || {})[k] = v; return true; }
+  if (ds.bnb !== undefined && b) { b[ds.bnb] = el.value; return true; }
+  if (ds.bw !== undefined && b) {
+    const hh = $('[data-bw=h]').value, mm = $('[data-bw=m]').value;
+    b.workMin = hh === '' && mm === '' ? null : Math.max(0, Math.round((parseFloat(hh) || 0) * 60 + (parseFloat(mm) || 0)));
+    const t = $('#bnb-time .meta:last-of-type'); const eff = bnbMins(b, S.draft); if (t) t.innerHTML = 'Tempo registrato: <b>' + fmtMin(eff) + '</b>' + (b.workMin == null ? ' (automatico)' : ''); return true;
+  }
+  if (ds.bx !== undefined && b) { const [i, k] = ds.bx.split(':'), x = b.extras[+i]; if (x) { x[k] = k === 'amount' ? (parseFloat(el.value) || 0) : el.value; if (k === 'amount') { updateSums(); const e = $('#bnb-xtot'); if (e) e.innerHTML = bnbXTot(); } } return true; }
+  return false;
+}
+function bnbClick(a, d) { /* ritorna true se gestito */
+  const dr = S.draft, b = dr && dr.bnb;
+  if (a === 'bq' && b) { const [g, k] = [d.g, d.k], v = Math.max(0, bnbQ(b, g, k) + (+d.d)); if (g === 'r') b[k] = v; else (b[g] = b[g] || {})[k] = v; const i = $(`[data-bq="${g}.${k}"]`); if (i) i.value = v; return true; }
+  if (a === 'bchk' && b) { b.chk[d.k] = !b.chk[d.k]; $('#bnb-chk').innerHTML = bnbChkHtml(); return true; }
+  if (a === 'bnbaddx' && b) { b.extras.push({ label: '', amount: 0 }); $('#bnb-extras').innerHTML = bnbExtrasHtml(); return true; }
+  if (a === 'bnbrmx' && b) { b.extras.splice(+d.i, 1); $('#bnb-extras').innerHTML = bnbExtrasHtml(); updateSums(); return true; }
+  if (a === 'bnbhours' && b) { const eff = bnbMins(b, dr); if (eff > 0) { dr.hours = Math.max(.5, Math.round(eff / 30) / 2); const h = $('#f-hours'); if (h) h.value = dr.hours; dr.crew.forEach(c => { if (!c.ht) c.hours = dr.hours; }); redrawCrew(); toast('Ore di lavoro aggiornate: ' + nf(dr.hours) + ' h'); } return true; }
+  return false;
+}
+async function bnbSavePreset() {
+  const d = S.draft, b = d.bnb; if (!b || !(b.apt || '').trim()) return toast('Scrivi prima il nome dell’appartamento');
+  const c = cleanBnb(b), name = c.apt, ex = S.presets.find(p => lc(p.name) === lc(name));
+  const p = { ...(ex || {}), uid: ex ? ex.uid : uid(), name, client: (d.client || '').trim(), location: (d.location || '').trim(), floor: (d.floor || '').trim(), rate: d.rate || 0, flat: !!d.flat, guests: c.guests, beds: c.beds, linen: c.linen, sup: c.sup };
+  await putRec('presets', p); await load(); S.bpsel = p.uid; $('#bnb-preset').innerHTML = bnbPresetHtml(); toast(ex ? 'Preset aggiornato ✓' : 'Preset salvato ✓');
+}
+function bnbApplyPreset(uidv) {
+  const d = S.draft, p = S.presets.find(x => x.uid === uidv); S.bpsel = uidv; if (!p) { $('#bnb-preset').innerHTML = bnbPresetHtml(); return; }
+  const b = d.bnb = d.bnb || newBnb(); b.apt = p.name; b.guests = p.guests || 0; b.beds = p.beds || 0; b.linen = { ...(p.linen || {}) }; b.sup = { ...(p.sup || {}) };
+  d.location = p.location || d.location; d.floor = p.floor || ''; if (p.client && !(d.client || '').trim()) d.client = p.client;
+  if (p.rate > 0) { d.rate = p.rate; d.rateTouched = true; d.flat = !!p.flat; d.flatTouched = true; }
+  const y = scrollY; render(); scrollTo(0, y); toast('Preset applicato: puoi modificare le quantità');
+}
+/* --- dettaglio, magazzino --- */
+const bnbLine = (defs, b, g) => bnbList(b, defs, g).map(([k, l, u]) => `<div class="li slim"><div><b>${l}</b></div><div class="amt"><b>${nf(bnbQ(b, g, k))}</b><small>${u}</small></div></div>`).join('');
+function bnbDetailHtml(j) {
+  const b = j.bnb; if (!b) return '';
+  const mins = bnbMins(b, j), n = bnbDone(b), ex = bnbExtra(j), base = j.basis === 'flat' && j.rate > 0 ? j.rate : 0, lin = bnbLine(BL, b, 'linen'), sup = bnbLine(BS, b, 'sup');
+  const dedAny = Object.keys(b.ded || {}).length;
+  return `<div class="card"><h2>Dettagli B&B</h2><div class="kv">
+      ${b.apt ? `<div class="full"><small>Appartamento</small><b>${esc(b.apt)}</b></div>` : ''}
+      ${j.floor ? `<div><small>Numero / interno</small><b>${esc(j.floor)}</b></div>` : ''}${b.guests ? `<div><small>Ospiti</small><b>${b.guests}</b></div>` : ''}
+      <div><small>Tempo di lavoro</small><b>${fmtMin(mins)}</b></div>${b.beds ? `<div><small>Letti preparati</small><b>${b.beds}</b></div>` : ''}
+    </div></div>
+    ${lin ? `<div class="card"><h2>Biancheria</h2>${lin}</div>` : ''}
+    ${sup ? `<div class="card"><h2>Materiale e rifornimenti</h2>${sup}
+      <button class="btn sec addpair" data-act="bnbded" style="margin-top:10px">${dedAny ? 'Aggiorna scarico magazzino' : 'Scala dal magazzino…'}</button>
+      <div class="meta" style="margin-top:6px">${dedAny ? 'Già scalato dal magazzino: nessun doppio scarico se salvi di nuovo.' : 'Il magazzino non cambia senza la tua conferma.'}</div></div>` : ''}
+    <div class="card"><h2>Controllo finale</h2><div class="chips tight" style="flex-wrap:wrap;overflow:visible">${BC.map(([k, l]) => `<span class="chip ${(b.chk || {})[k] ? 'on' : ''}" style="cursor:default">${(b.chk || {})[k] ? '✓ ' : ''}${l}</span>`).join('')}</div>
+      <div class="bprog"><i style="width:${n * 20}%"></i></div><div class="meta">${n === BC.length ? 'Completato ✓' : n + ' di ' + BC.length + ' completati'}</div></div>
+    ${ex > 0 || base > 0 ? `<div class="card priv"><h2>Prezzo <small>privato • non nel PDF</small></h2>${base > 0 ? `<div class="li slim"><div><b>Prezzo concordato</b></div><div class="amt"><b>${eur(base)}</b></div></div>` : ''}${(b.extras || []).map(x => `<div class="li slim"><div><b>Extra: ${esc(x.label || '—')}</b></div><div class="amt"><b>${eur(x.amount)}</b></div></div>`).join('')}<div class="li slim"><div><b>Totale</b></div><div class="amt"><b>${eur(base + ex)}</b></div></div></div>` : ''}`;
+}
+const BKW = { tp: /carta|igienic/i, cof: /caff|capsul/i, sug: /zucch/i, hs: /mani/i, sh: /bagno|doccia|schiuma|sapone/i, shp: /shampoo/i, bag: /sacchett|immondiz|spazzatur/i };
+const bmapGet = () => { try { return JSON.parse(localStorage.getItem('cl_bnbmap') || '{}'); } catch { return {}; } };
+const bmapSet = m => { try { localStorage.setItem('cl_bnbmap', JSON.stringify(m)); } catch { } };
+function bnbDedSheet(j) {
+  const b = j.bnb, rows = bnbList(b, BS, 'sup'), saved = bmapGet(); document.querySelectorAll('.psheet').forEach(n => n.remove());
+  const sh = document.createElement('div'); sh.className = 'psheet dsheet';
+  if (!S.materials.length) { sh.innerHTML = `<div class="pbox"><b>Magazzino vuoto</b><div class="hint">Aggiungi prima i prodotti in “Materiali e inventario” per poterli scalare.</div><button data-p="x" class="cx">Chiudi</button><button class="cx" data-act="gomat" data-p="x">Apri Materiali</button></div>`; }
+  else sh.innerHTML = `<div class="pbox" style="max-height:88vh;overflow:auto"><b>Scala dal magazzino</b><div class="hint">Scegli per ogni rifornimento il prodotto del magazzino. Se hai già scalato, viene tolta solo la differenza.</div>
+    ${rows.map(([k, l, u]) => { const q = bnbQ(b, 'sup', k), prev = (b.ded || {})[k], mid = prev ? prev.mid : (saved[k] && S.materials.some(m => m.uid === saved[k]) ? saved[k] : (S.materials.find(m => BKW[k].test(m.name)) || {}).uid || ''), diff = q - (prev && prev.mid === mid ? prev.qty : 0);
+      return `<div class="dline" data-k="${k}"><div><b>${l}</b><small>${nf(q)} ${u}${prev ? ' • già scalati ' + nf(prev.qty) : ''}</small></div><select class="in" data-dsel="${k}"><option value="">— non scalare —</option>${S.materials.slice().sort((a, c) => a.name.localeCompare(c.name)).map(m => `<option value="${m.uid}" ${m.uid === mid ? 'selected' : ''}>${esc(m.name)} (hai ${nf(m.have || 0)})</option>`).join('')}</select></div>`; }).join('')}
+    <button class="btn" data-act="dedok" data-id="${j.id}">Conferma e scala</button><button class="cx" data-p="x">Annulla</button></div>`;
+  sh.addEventListener('click', ev => { if (ev.target === sh || ev.target.closest('[data-p=x]')) sh.remove(); });
+  document.body.appendChild(sh);
+}
+async function bnbDedApply(id) {
+  const rec = await getRec('jobs', id), b = rec.bnb; if (!b) return; b.ded = b.ded || {}; const saved = bmapGet(); let changed = 0;
+  for (const [k, l] of BS) {
+    const q = bnbQ(b, 'sup', k), sel = document.querySelector(`[data-dsel="${k}"]`); if (!sel) continue; const mid = sel.value, prev = b.ded[k];
+    const matOf = u => S.materials.find(m => m.uid === u);
+    if (prev && prev.mid !== mid) { const o = matOf(prev.mid); if (o) { const r = await getRec('materials', o.id); r.have = (r.have || 0) + prev.qty; await putRec('materials', r); changed++; } delete b.ded[k]; }
+    if (!mid) continue;
+    const m = matOf(mid); if (!m) continue; const prevQ = b.ded[k] ? b.ded[k].qty : 0, delta = q - prevQ; saved[k] = mid;
+    if (delta !== 0 || !b.ded[k]) { const r = await getRec('materials', m.id); r.have = Math.max(0, (r.have || 0) - delta); await putRec('materials', r); if (delta !== 0) changed++; }
+    b.ded[k] = { mid, qty: q };
+  }
+  bmapSet(saved); await putRec('jobs', rec); await load(); S.job = S.jobs.find(j => j.id === id) || S.job;
+  document.querySelectorAll('.psheet').forEach(n => n.remove()); render(); toast(changed ? 'Magazzino aggiornato ✓' : 'Nessuna variazione: già a posto ✓');
+}
+/* --- PDF: pagina dettagli B&B --- */
+function bnbBox(x, y, title, rows, cols) {
+  const rh = 56, n = Math.ceil(rows.length / cols), h = 84 + n * rh;
+  rr(x, M, y, PW - 2 * M, h, 22); x.fillStyle = '#fff'; x.fill(); x.lineWidth = 2; x.strokeStyle = C.bd; x.stroke();
+  rr(x, M + 24, y + 26, 8, 36, 4); x.fillStyle = C.s; x.fill(); T(x, title, M + 48, y + 46, 30, '800', C.p);
+  const cw = (PW - 2 * M - 60) / cols;
+  rows.forEach((r, i) => { const cx = M + 30 + (i % cols) * cw, cy = y + 104 + Math.floor(i / cols) * rh;
+    T(x, r[0], cx, cy, fit(x, r[0], cw - 130, 26, '600'), '600', C.ink); T(x, r[1], cx + cw - 36, cy, 28, '800', r[2] === false ? C.mu : C.p, 'right'); });
+  return y + h + 26;
+}
+function drawBnbPage(x, job, cfg) {
+  const b = job.bnb; drawCont(x, job, cfg);
+  let y = drawSection(x, 190, 'Dettagli appartamento B&B');
+  const cw = (PW - 2 * M - 30) / 2, ch = 118, cards = [];
+  if (b.apt) cards.push(['Appartamento', b.apt]); if (job.floor) cards.push(['Numero / interno', job.floor]); if (b.guests) cards.push(['Ospiti', String(b.guests)]);
+  if (job.showHours !== false) { const m = bnbMins(b, job); if (m != null) cards.push(['Tempo di lavoro', fmtMin(m)]); }
+  if (b.beds) cards.push(['Letti preparati', String(b.beds)]);
+  cards.forEach((c, i) => infoCard(x, M + (i % 2) * (cw + 30), y + Math.floor(i / 2) * (ch + 26), cw, ch, c[0], c[1], i === 0 && false));
+  y += Math.ceil(cards.length / 2) * (ch + 26);
+  const lin = bnbList(b, BL, 'linen').map(([k, l, u]) => [l, nf(bnbQ(b, 'linen', k)) + ' ' + (u === 'set' ? '' : '')]), sup = bnbList(b, BS, 'sup').map(([k, l, u]) => [l, nf(bnbQ(b, 'sup', k))]);
+  if (lin.length) y = bnbBox(x, y, 'Biancheria', lin, 2);
+  if (sup.length) y = bnbBox(x, y, 'Materiale e rifornimenti lasciati', sup, 2);
+  if (Object.values(b.chk || {}).some(Boolean)) y = bnbBox(x, y, 'Controllo finale', BC.map(([k, l]) => [l, (b.chk || {})[k] ? '✓' : '—', !!(b.chk || {})[k]]), 2);
+  const ex = (b.extras || []).filter(e => e.label).slice(0, 3);
+  if (ex.length) y = bnbBox(x, y, 'Lavori aggiuntivi', ex.map(e => [e.label, '✓']), 1);
 }
 
 /* ====== Generatore PDF (senza librerie esterne) ====== */
@@ -1720,9 +1923,9 @@ async function makePdf(job, opts = {}) {
   const cfg = getCfg(); await loadFonts();
   const logoImg = cfg.logo ? await loadImg(cfg.logo).catch(() => null) : null;
   const links = !!opts.links, ups = job.uploads || {}, vids = links ? (job.videos || []).filter(v => v.url) : [];
-  const P = job.pairs, SB = job.sb || [], SA = job.sa || [], pp = Math.ceil(P.length / 2), bp = Math.ceil(SB.length / 4), ap = Math.ceil(SA.length / 4), vp = Math.ceil(vids.length / VPP), n = 1 + pp + bp + ap + vp;
+  const P = job.pairs, SB = job.sb || [], SA = job.sa || [], pp = Math.ceil(P.length / 2), bp = Math.ceil(SB.length / 4), ap = Math.ceil(SA.length / 4), vp = Math.ceil(vids.length / VPP), bn = job.bnb && job.service === BNB ? 1 : 0, n = 1 + bn + pp + bp + ap + vp;
   const vthumbs = vids.length ? await getVidThumbs(vids) : [];
-  const zk = links ? await zipKeys(job) : {}, dl = { b: zk.b && ups[zk.b.key] ? { url: ups[zk.b.key], n: zk.b.blobs.length } : null, a: zk.a && ups[zk.a.key] ? { url: ups[zk.a.key], n: zk.a.blobs.length } : null, v: vids.length ? { n: vids.length, url: vids.length === 1 ? vids[0].url : '', page: 1 + pp + bp + ap } : null };
+  const zk = links ? await zipKeys(job) : {}, dl = { b: zk.b && ups[zk.b.key] ? { url: ups[zk.b.key], n: zk.b.blobs.length } : null, a: zk.a && ups[zk.a.key] ? { url: ups[zk.a.key], n: zk.a.blobs.length } : null, v: vids.length ? { n: vids.length, url: vids.length === 1 ? vids[0].url : '', page: 1 + bn + pp + bp + ap } : null };
   const hasLinks = links && (vids.length > 0 || Object.keys(ups).length > 0);
   const pdfPages = [], prevs = [];
   for (let pi = 0; pi < n; pi++) {
@@ -1730,8 +1933,10 @@ async function makePdf(job, opts = {}) {
     const x = c.getContext('2d'); x.scale(SC, SC);
     x.fillStyle = C.c; x.fillRect(0, 0, PW, PH);
     const place = [], rects = [];
+    const q = pi - bn;
     if (pi === 0) drawFirst(x, job, cfg, logoImg, hasLinks, dl, rects);
-    else if (pi <= pp + bp + ap) {
+    else if (bn && pi === 1) drawBnbPage(x, job, cfg);
+    else if (q <= pp + bp + ap) {
       drawCont(x, job, cfg);
       const addPh = async (blob, X, fy) => {
         place.push({ blob, fx: X, fy });
@@ -1739,10 +1944,10 @@ async function makePdf(job, opts = {}) {
         if (u) { drawPill(x, X, fy + FH + 8, 250, 'Guarda online', false); drawPill(x, X + 270, fy + FH + 8, 250, 'Scarica foto', true);
           rects.push({ X, Y: fy + FH + 8, w: 250, h: LINKH, url: u }, { X: X + 270, Y: fy + FH + 8, w: 250, h: LINKH, url: dlUrl(u) }); }
       };
-      if (pi <= pp) {
+      if (q <= pp) {
         const y0 = drawSection(x, 190, 'Foto prima e dopo l’intervento');
         for (let r = 0; r < 2; r++) {
-          const idx = (pi - 1) * 2 + r; if (idx >= P.length) break;
+          const idx = (q - 1) * 2 + r; if (idx >= P.length) break;
           const Y = y0 + r * RH;
           for (const [k, X] of [['b', M], ['a', M + BW + 40]]) {
             const fy = drawCell(x, X, Y, k, !!P[idx][k], idx + 1);
@@ -1750,7 +1955,7 @@ async function makePdf(job, opts = {}) {
           }
         }
       } else {
-        const isB = pi <= pp + bp, arr = isB ? SB : SA, base0 = (pi - 1 - pp - (isB ? 0 : bp)) * 4;
+        const isB = q <= pp + bp, arr = isB ? SB : SA, base0 = (q - 1 - pp - (isB ? 0 : bp)) * 4;
         const y0 = drawSection(x, 190, isB ? 'Foto prima dell’intervento' : 'Foto dopo l’intervento');
         for (let r = 0; r < 2; r++) for (let cI = 0; cI < 2; cI++) {
           const idx = base0 + r * 2 + cI; if (idx >= arr.length) continue;
@@ -1758,7 +1963,7 @@ async function makePdf(job, opts = {}) {
           await addPh(arr[idx], X, fy);
         }
       }
-    } else { const vi = pi - 1 - pp - bp - ap; rects.push(...drawVideoPage(x, job, cfg, vids.slice(vi * VPP, (vi + 1) * VPP), vi * VPP, vthumbs.slice(vi * VPP, (vi + 1) * VPP))); }
+    } else { const vi = q - 1 - pp - bp - ap; rects.push(...drawVideoPage(x, job, cfg, vids.slice(vi * VPP, (vi + 1) * VPP), vi * VPP, vthumbs.slice(vi * VPP, (vi + 1) * VPP))); }
     x.fillStyle = C.s; x.fillRect(M, PH - 100, PW - 2 * M, 3);
     T(x, bizName(cfg) + (cfg.phone ? '  •  ' + cfg.phone : ''), M, PH - 58, 24, '600', C.mu);
     T(x, `Pagina ${pi + 1} di ${n}`, PW - M, PH - 58, 24, '600', C.mu, 'right');
