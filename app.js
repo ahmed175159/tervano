@@ -76,10 +76,10 @@ const setCfg = c => lsSet(CFG_KEY, JSON.stringify(c));
 const bizName = c => c.name || 'Impresa di pulizie';
 
 /* ====== Database (IndexedDB v3) ====== */
-const STORES = ['jobs', 'companies', 'workers', 'entries', 'payments', 'sites', 'materials', 'presets'];
+const STORES = ['jobs', 'companies', 'workers', 'entries', 'payments', 'sites', 'materials', 'presets', 'apts', 'amats', 'laundries', 'lmoves', 'lpays'];
 function showBoot(m) { const a = document.getElementById('app'); if (a) a.innerHTML = `<div style="padding:40px 24px;text-align:center;color:#0F4C5C;font-family:sans-serif"><b style="font-size:20px">Tervano Service</b><p style="line-height:1.6">${m}</p><button onclick="location.reload()" style="padding:12px 24px;border-radius:12px;border:0;background:#0F4C5C;color:#fff;font-size:16px">Riprova</button></div>`; }
 const dbp = new Promise((res, rej) => {
-  const rq = indexedDB.open('cleanlog', 5);
+  const rq = indexedDB.open('cleanlog', 6);
   rq.onupgradeneeded = () => { const db = rq.result; STORES.forEach(s => { if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id', autoIncrement: true }); }); };
   rq.onsuccess = () => { const db = rq.result; db.onversionchange = () => { db.close(); location.reload(); }; res(db); };
   rq.onblocked = () => showBoot('Chiudi le altre schede o finestre di questa app (o chiudi Chrome del tutto) e riapri: serve per aggiornare i dati.');
@@ -111,26 +111,28 @@ function normJob(j) {
   j.status = j.status || 'done'; j.expenses = j.expenses || []; j.received = j.received || 0; j.due = j.due || ''; j.siteUid = j.siteUid || ''; j.time = j.time || ''; j.timeEnd = j.timeEnd || ''; j.ownerName = j.ownerName || ''; j.ownerPhone = j.ownerPhone || ''; j.floor = j.floor || ''; j.msgShot = j.msgShot || null; j.sb = j.sb || []; j.sa = j.sa || [];
   if (j.bnb) j.bnb = Object.assign(newBnb(), j.bnb);
   else j.bnb = null;
+  j.apt = j.apt || null;
   return j;
 }
 const photoCount = j => j.pairs.reduce((a, p) => a + (p.b ? 1 : 0) + (p.a ? 1 : 0), 0) + (j.sb || []).length + (j.sa || []).length;
 
 /* ====== Stato ====== */
 const S = {
-  view: 'home', tab: 'home', stack: [], jobs: [], companies: [], workers: [], entries: [], payments: [], sites: [], materials: [], presets: [], bpsel: '', mt: 'buy', mc: 'all', ms: '', md: null, inv: {}, ag: null, sd: null, pr: { co: '', from: '', to: '', price: false, iva: false }, rp: { m: '', c: 'all' }, site: null,
+  view: 'home', tab: 'home', stack: [], jobs: [], companies: [], workers: [], entries: [], payments: [], sites: [], materials: [], presets: [], apts: [], amats: [], laundries: [], lmoves: [], lpays: [], ad: null, amd: [], ap: null, wa: null, ld: null, lmd: null, lpd: null, lid: '', lp: 'all', lf: { from: '', to: '' }, lpl: '', bpsel: '', mt: 'buy', mc: 'all', ms: '', md: null, inv: {}, ag: null, sd: null, pr: { co: '', from: '', to: '', price: false, iva: false }, rp: { m: '', c: 'all' }, site: null,
   f: { q: '', n: '', st: 'all', from: '', to: '', company: 'all' }, wp: 'all', wid: null,
   job: null, draft: null, cd: null, wd: null, ed: null, pd: null, cfgDraft: null,
   urls: [], pu: [], pdf: null, mUrls: [], bk: null
 };
 async function load() {
-  const [jobs, companies, workers, entries, payments, sites, materials, presets] = await Promise.all(STORES.map(raw));
-  for (const [st, arr] of [['jobs', jobs], ['companies', companies], ['workers', workers], ['entries', entries], ['payments', payments], ['sites', sites], ['materials', materials], ['presets', presets]])
+  const [jobs, companies, workers, entries, payments, sites, materials, presets, apts, amats, laundries, lmoves, lpays] = await Promise.all(STORES.map(raw));
+  for (const [st, arr] of [['jobs', jobs], ['companies', companies], ['workers', workers], ['entries', entries], ['payments', payments], ['sites', sites], ['materials', materials], ['presets', presets], ['apts', apts], ['amats', amats], ['laundries', laundries], ['lmoves', lmoves], ['lpays', lpays]])
     for (const r of arr) if (!r.uid) { r.uid = uid(); await putRec(st, r); }
   jobs.map(normJob);
   { const by = {}; for (const j of jobs) (by[lc(j.client)] = by[lc(j.client)] || []).push(j);
     for (const k in by) { const g = by[k]; let mx = Math.max(0, ...g.map(j => j.no || 0));
       for (const j of g.filter(j => !j.no).sort((a, b) => (a.created || 0) - (b.created || 0) || (a.date || '').localeCompare(b.date || '') || a.id - b.id)) { j.no = ++mx; await putRec('jobs', j); } } }
   S.jobs = jobs.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id);
+  S.apts = apts.sort((a, b) => a.name.localeCompare(b.name)); S.amats = amats.sort((a, b) => a.name.localeCompare(b.name)); S.laundries = laundries.sort((a, b) => a.name.localeCompare(b.name)); S.lmoves = lmoves; S.lpays = lpays;
   S.companies = companies; S.workers = workers; S.entries = entries; S.payments = payments; S.sites = sites.sort((a, b) => a.name.localeCompare(b.name)); S.presets = presets.sort((a, b) => a.name.localeCompare(b.name)); S.materials = materials.map(m => Object.assign({ cat: 'Altro', par: 0, have: 0, unit: 'pz', price: 0, supplier: '', link: '', photo: null, services: [], bought: false, hist: [] }, m));
   const have = new Set(S.companies.map(c => lc(c.name)));
   for (const j of S.jobs) if (j.client && !have.has(lc(j.client))) {
@@ -151,7 +153,7 @@ const isSelf = wid => { const w = S.workers.find(x => x.id === wid); return !!w 
 const crewCost = j => (j.crew || []).reduce((a, c) => a + (isSelf(c.wid) ? 0 : c.hours * c.rate), 0);
 const STATUS = { new: 'Nuovo', agreed: 'Concordato', progress: 'In corso', done: 'Finito', sent: 'Rapporto inviato', paid: 'Pagato' };
 const isPlanned = j => j.status === 'new' || j.status === 'agreed';
-const expTotal = j => (j.expenses || []).reduce((a, e) => a + (e.amount || 0), 0);
+const expTotal = j => (j.expenses || []).reduce((a, e) => a + (e.amount || 0), 0) + aptCost(j);
 const profit = j => revenue(j) - crewCost(j) - expTotal(j);
 const outstanding = j => isPlanned(j) || j.status === 'paid' ? 0 : Math.max(0, revenue(j) - (j.received || 0));
 const isOverdue = j => outstanding(j) > 0 && j.due && j.due < todayStr();
@@ -165,7 +167,7 @@ const stTag = j => j.status === 'done' && !(outstanding(j) > 0) ? '' : `<span cl
 function wStats(wid, from, to) {
   const ok = d => (!from || d >= from) && (!to || d <= to);
   const es = S.entries.filter(e => e.wid === wid && ok(e.date)), ps = S.payments.filter(p => p.wid === wid && ok(p.date));
-  return { es, ps, hours: es.reduce((a, e) => a + e.hours, 0), earned: es.reduce((a, e) => a + e.hours * e.rate, 0), paid: ps.reduce((a, p) => a + p.amount, 0) };
+  return { es, ps, hours: es.reduce((a, e) => a + (e.fix ? 0 : e.hours), 0), earned: es.reduce((a, e) => a + e.hours * e.rate, 0), paid: ps.reduce((a, p) => a + p.amount, 0) };
 }
 const wBalance = wid => { const s = wStats(wid, '', ''); return s.earned - s.paid; };
 
@@ -336,6 +338,9 @@ VIEWS.company = () => {
       <select class="in" data-o="cd" data-k="basis">${Object.entries(BASIS).map(([k, l]) => `<option value="${k}" ${c.basis === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label class="f">Note (facoltativo)</label><textarea class="in" data-o="cd" data-k="note" placeholder="Note libere">${esc(c.note)}</textarea>
     </div>
+    <div class="card priv"><h2>Listino appartamenti <small>privato • per questa azienda</small></h2>
+      <div class="meta">Prezzo base per tipo di appartamento (€) e prezzo di ogni letto in più.</div>
+      <div class="two">${[['mono','Monolocale'],['bi','Bilocale'],['tri','Trilocale'],['quad','Quadrilocale'],['bed','Letto extra']].map(([k,l])=>`<div><label class="f">${l}</label><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-cap="${k}" value="${((c.aprice||{})[k])||''}"></div>`).join('')}</div></div>
     <div class="card"><h2>Contatti <small>segreteria, titolare, referenti</small></h2>
       <div id="cts">${ctsHtml(c)}</div>
       <button type="button" class="btn sec addpair" data-act="addcontact">${ic('plus')} Aggiungi contatto</button>
@@ -386,8 +391,10 @@ VIEWS.worker = () => {
     <div class="stats2 three"><div class="stat"><b>${nf(st.hours)}</b><span>Ore</span></div><div class="stat"><b>${eur(st.earned)}</b><span>Maturato</span></div><div class="stat"><b>${eur(st.paid)}</b><span>Pagato</span></div></div>
     ${w.phone ? `<div class="meta" style="margin:0 0 10px">${telLink(w.phone)}</div>` : ''}
     <button class="btn sec" data-act="wsummary">${ic('send')} Invia riepilogo PDF (WhatsApp)</button>
+    <button class="btn sec" data-act="wagw" style="margin-top:8px">${ic('cal')} Agenda lavori (PDF con indirizzi e codici)</button>
+    ${(() => { const pl = S.jobs.filter(j => isPlanned(j) && (j.crew || []).some(c => c.wid === w.id) && j.date >= todayStr()).sort((a, b) => a.date.localeCompare(b.date)); return pl.length ? '<h3 class="sec">Lavori programmati</h3>' + pl.map(j => { const c = j.crew.find(c => c.wid === w.id); return `<div class="li"><div><b>${esc(fmtD(j.date))}${j.time ? ' ' + esc(j.time) : ''} • ${esc(j.apt ? j.apt.name : j.service)}</b><small>${esc(j.location || '')}</small></div><div class="amt"><b>${eur(c.fix ? c.rate : c.hours * c.rate)}</b><small>concordato</small></div></div>`; }).join('') : ''; })()}
     <h3 class="sec">Ore lavorate</h3>
-    ${es.length ? es.map(e => `<div class="li" data-act="editentry" data-id="${e.id}"><div><b>${esc(fmtD(e.date))}${e.client ? ' • ' + esc(e.client) : ''}</b><small>${esc(e.place || '—')}${e.jobId ? ' • da lavoro' : ''}</small></div><div class="amt"><b>${eur(e.hours * e.rate)}</b><small>${nf(e.hours)} h × ${eur(e.rate)}</small></div></div>`).join('') : '<div class="none">Nessuna ora registrata in questo periodo</div>'}
+    ${es.length ? es.map(e => `<div class="li" data-act="editentry" data-id="${e.id}"><div><b>${esc(fmtD(e.date))}${e.client ? ' • ' + esc(e.client) : ''}</b><small>${esc(e.place || '—')}${e.jobId ? ' • da lavoro' : ''}</small></div><div class="amt"><b>${eur(e.hours * e.rate)}</b><small>${e.fix ? 'a corpo' : nf(e.hours) + ' h × ' + eur(e.rate)}</small></div></div>`).join('') : '<div class="none">Nessuna ora registrata in questo periodo</div>'}
     <h3 class="sec">Pagamenti</h3>
     ${ps.length ? ps.map(p => `<div class="li" data-act="editpay" data-id="${p.id}"><div><b>${esc(fmtD(p.date))}</b><small>${esc(p.note || 'Pagamento')}${p.file ? ' 📎' : ''}</small></div><div class="amt"><b class="paid">− ${eur(p.amount)}</b></div></div>`).join('') : '<div class="none">Nessun pagamento in questo periodo</div>'}
   </div><div class="bbar duo"><button class="btn" data-act="newentry">${ic('plus')} Ore</button><button class="btn gold" data-act="newpay">${ic('euro')} Pagamento</button></div>`;
@@ -584,6 +591,7 @@ VIEWS.detail = () => {
       ${j.notes ? `<div class="full"><small>Note</small><b style="font-weight:600;color:var(--ink)">${linkText(j.notes).replace(/\n/g, '<br>')}</b></div>` : ''}
     </div></div>
     ${bnbDetailHtml(j)}
+    ${aptJobHtml(j)}
     ${j.ownerName || j.ownerPhone || j.floor || j.msgShot ? `<div class="card priv"><h2>Contatto sul posto <small>privato • non nel PDF</small></h2>
       ${j.ownerName ? `<div class="li slim"><div><small>Referente</small><b>${esc(j.ownerName)}</b></div>${j.floor ? `<div class="amt"><small>Piano / interno</small><b>${esc(j.floor)}</b></div>` : ''}</div>` : j.floor ? `<div class="li slim"><div><small>Piano / interno</small><b>${esc(j.floor)}</b></div></div>` : ''}
       ${j.ownerPhone ? `<a class="btn gold addpair" data-act="link" href="${esc(telHref(j.ownerPhone))}" style="text-decoration:none;margin-top:10px">${esc(j.ownerPhone)} • Chiama</a>` : ''}
@@ -601,7 +609,7 @@ VIEWS.detail = () => {
       <div class="minis q"><div><small>Incasso</small><b>${eur(rev)}</b></div><div><small>Operatori</small><b>${eur(cost)}</b></div><div><small>Spese</small><b>${eur(expTotal(j))}</b></div><div class="${rev - cost - expTotal(j) >= 0 ? 'good' : 'bad'}"><small>Utile netto</small><b>${eur(rev - cost - expTotal(j))}</b></div></div>
       ${j.rate > 0 ? `<div class="meta" style="margin-top:8px">${j.basis === 'flat' ? 'Prezzo a corpo ' + eur(j.rate) : 'Tariffa ' + eur(j.rate) + '/ora • ' + BASIS[j.basis]}</div>` : ''}
       ${j.expenses.map(x => `<div class="li slim"><div><b>${esc(x.label || 'Spesa')}</b></div><div class="amt"><b>${eur(x.amount)}</b></div></div>`).join('')}
-      ${j.crew.map(c => `<div class="li slim"><div><b>${esc((workerOf(c.wid) || { name: 'Operatore eliminato' }).name)}</b></div><div class="amt"><b>${eur(c.hours * c.rate)}</b><small>${nf(c.hours)} h × ${eur(c.rate)}</small></div></div>`).join('')}</div>` : ''}
+      ${j.crew.map(c => `<div class="li slim"><div><b>${esc((workerOf(c.wid) || { name: 'Operatore eliminato' }).name)}</b></div><div class="amt"><b>${eur(c.hours * c.rate)}</b><small>${c.fix ? 'a corpo' : nf(c.hours) + ' h × ' + eur(c.rate)}</small></div></div>`).join('')}</div>` : ''}
     ${j.videos.length ? `<div class="card"><h2>Video online</h2>${j.videos.map(v => `<div class="li slim"><div style="min-width:0"><b>${esc(v.name)}</b><small>${mb(v.size || 0)}</small></div><div class="amt"><a class="lnk" href="${esc(v.url)}" target="_blank" rel="noopener">Guarda</a> <a class="lnk" href="${esc(dlUrl(v.url))}" target="_blank" rel="noopener">Scarica</a></div></div>`).join('')}</div>` : ''}
     <div class="card"><h2>Foto prima / dopo</h2>
       ${j.pairs.length ? j.pairs.map(p => `<div class="dpair">${side(p.b, 'b')}${side(p.a, 'a')}</div>`).join('') : (j.sb.length || j.sa.length ? '' : '<div style="color:var(--mu);font-size:14px">Nessuna foto</div>')}
@@ -743,7 +751,7 @@ const cfgName = () => getCfg().name || 'Tervano Service';
 VIEWS.agenda = () => {
   const a = S.ag || weekStart(todayStr()), days = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(a, i)), t = todayStr();
   const body = days.map(ds => { const d = new Date(ds + 'T00:00:00'), js = dayJobs(ds), bags = S.sites.filter(x => (x.bagDays || []).includes(d.getDay()));
-    return `<div class="ag ${ds === t ? 'today' : ''}"><div class="agh"><b>${DAYS_L[d.getDay()]} <span>${fmtD(ds).slice(0, 5)}</span></b><span>${js.length || bags.length ? `<button class="chip" data-act="sharedday" data-d="${ds}">${ic('send')}</button>` : ''}<button class="chip on" data-act="newappt" data-d="${ds}">+</button></span></div>
+    return `<div class="ag ${ds === t ? 'today' : ''}"><div class="agh"><b>${DAYS_L[d.getDay()]} <span>${fmtD(ds).slice(0, 5)}</span></b><span>${js.length || bags.length ? `<button class="chip" data-act="sharedday" data-d="${ds}">${ic('send')}</button>` : ''}<button class="chip" data-act="aptpickday" data-d="${ds}">${ic('building')}</button><button class="chip on" data-act="newappt" data-d="${ds}">+</button></span></div>
     ${js.map(j => `<div class="li slim click ${isPlanned(j) ? 'plan' : ''}" data-act="open" data-id="${j.id}">${j.thumb ? `<img class="clogo" src="${j.thumb}" alt="" style="object-fit:cover">` : ''}<div style="flex:1;min-width:0"><b>${j.time ? esc(j.time) + (j.timeEnd ? '–' + esc(j.timeEnd) : '') + ' • ' : ''}${esc(j.client)}</b><div class="meta">${j.location ? mapLink(j.location) : esc(j.service)}${j.floor ? ' • ' + esc(j.floor) : ''}${crewNames(j).length ? ' • ' + esc(crewNames(j).join(', ')) : ''}</div>${j.ownerName || j.ownerPhone ? `<div class="meta">${esc(j.ownerName)} ${telLink(j.ownerPhone)}</div>` : ''}</div>${stTag(j) || `<span class="tag">${esc(STATUS[j.status])}</span>`}</div>`).join('')}
     ${bags.map(x => `<div class="li slim bag" data-act="site" data-id="${x.id}"><div><b>🗑 Giro Sacchi</b><div class="meta">${esc(x.name)}${x.address ? ' • ' + esc(x.address) : ''}</div></div></div>`).join('')}
     ${js.length || bags.length ? '' : '<div class="meta" style="padding:4px 0">Libero</div>'}</div>`; }).join('');
@@ -870,6 +878,10 @@ VIEWS.more = () => {
   return topbar('Altro', { noback: true }) + `<div class="wrap">
     <div class="card click" data-act="goagenda"><div class="rowb"><div><b class="nm">Agenda</b><div class="meta">Appuntamenti della settimana e Giro Sacchi</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="gosites"><div class="rowb"><div><b class="nm">Condomini e sedi</b><div class="meta">${S.sites.length} salvati • amministratore, accessi, sacchi</div></div>${ic('chev')}</div></div>
+    <div class="card click" data-act="goapts"><div class="rowb"><div><b class="nm">Appartamenti</b><div class="meta">${S.apts.length ? S.apts.length + ' registrati • ' : ''}prezzi, kit, codici e video di accesso</div></div>${ic('chev')}</div></div>
+    <div class="card click" data-act="goamats"><div class="rowb"><div><b class="nm">Materiale appartamenti</b><div class="meta">Consumi per kit e prezzi</div></div>${ic('chev')}</div></div>
+    <div class="card click" data-act="gowag"><div class="rowb"><div><b class="nm">Agenda operatore (PDF)</b><div class="meta">Indirizzi, codici e video per il periodo</div></div>${ic('chev')}</div></div>
+    <div class="card click" data-act="golaundry"><div class="rowb"><div><b class="nm">Lavanderia</b><div class="meta">Kit, movimenti, saldo e pagamenti</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="gomat"><div class="rowb"><div><b class="nm">Materiali e inventario</b><div class="meta">${matBuyList().length ? matBuyList().length + ' da comprare • ' : ''}Lista acquisti, foto, link, inventario settimanale</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="goincassi"><div class="rowb"><div><b class="nm">Da incassare</b><div class="meta">Fatture e pagamenti in sospeso</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="goprep"><div class="rowb"><div><b class="nm">Rapporto del periodo (PDF)</b><div class="meta">Tutti i lavori da giorno a giorno, con prezzo e IVA opzionali</div></div>${ic('chev')}</div></div>
@@ -907,11 +919,11 @@ VIEWS.settings = () => {
 
 /* --- backup: file unico con foto (formato binario CLBK0001) --- */
 async function buildBackup() {
-  const [jobs, companies, workers, entries, payments, sites, materials, presets] = (await Promise.all(STORES.map(raw)));
+  const [jobs, companies, workers, entries, payments, sites, materials, presets, apts, amats, laundries, lmoves, lpays] = (await Promise.all(STORES.map(raw)));
   const blobs = []; let off = 0;
   const ref = b => { if (!b) return null; const r = { o: off, l: b.size, t: b.type }; blobs.push(b); off += b.size; return r; };
   const jobsOut = jobs.map(normJob).map(j => ({ ...j, pairs: j.pairs.map(p => ({ b: ref(p.b), a: ref(p.a) })), sb: (j.sb || []).map(ref), sa: (j.sa || []).map(ref), msgShot: ref(j.msgShot) }));
-  const meta = { v: 1, created: Date.now(), cfg: getCfg(), jobs: jobsOut, companies, workers, entries, sites, presets, materials: materials.map(m => ({ ...m, photo: ref(m.photo) })), payments: payments.map(p => ({ ...p, file: ref(p.file) })) };
+  const meta = { v: 1, created: Date.now(), cfg: getCfg(), jobs: jobsOut, companies, workers, entries, sites, presets, amats, laundries, lmoves, lpays, apts: apts.map(a => ({ ...a, video: ref(a.video) })), materials: materials.map(m => ({ ...m, photo: ref(m.photo) })), payments: payments.map(p => ({ ...p, file: ref(p.file) })) };
   const json = new TextEncoder().encode(JSON.stringify(meta));
   const head = new Uint8Array(12); head.set(new TextEncoder().encode('CLBK0001'), 0); new DataView(head.buffer).setUint32(8, json.length, true);
   return new Blob([head, json, ...blobs], { type: 'application/octet-stream' });
@@ -962,8 +974,10 @@ async function restoreBackup(file) {
   for (const x of meta.sites || []) { if (have.sites.has(x.uid)) continue; const o = { ...x }; delete o.id; await putRec('sites', o); cnt.sites++; }
   for (const m of meta.materials || []) { if (have.materials.has(m.uid)) continue; const o = { ...m }; delete o.id; o.photo = m.photo ? await blobOf(m.photo) : null; await putRec('materials', o); cnt.materials = (cnt.materials || 0) + 1; }
   for (const p of meta.presets || []) { if (have.presets.has(p.uid)) continue; const o = { ...p }; delete o.id; await putRec('presets', o); }
-  const names = new Set([...have.companies.values()].map(c => lc(c.name)));
-  for (const c of meta.companies || []) { if (names.has(lc(c.name))) continue; const o = { ...c }; delete o.id; await putRec('companies', o); names.add(lc(c.name)); cnt.companies++; }
+  for (const [k, st] of [['amats', 'amats'], ['laundries', 'laundries'], ['lmoves', 'lmoves'], ['lpays', 'lpays']]) for (const r of meta[k] || []) { if (have[st].has(r.uid)) continue; const o = { ...r }; delete o.id; await putRec(st, o); }
+  for (const a of meta.apts || []) { if (have.apts.has(a.uid)) continue; const o = { ...a }; delete o.id; o.video = a.video ? await blobOf(a.video) : null; await putRec('apts', o); }
+  const names = new Map([...have.companies.values()].map(c => [lc(c.name), c]));
+  for (const c of meta.companies || []) { const ex = names.get(lc(c.name)); if (ex) { if (c.aprice && !ex.aprice) { ex.aprice = c.aprice; await putRec('companies', ex); } continue; } const o = { ...c }; delete o.id; await putRec('companies', o); names.set(lc(c.name), o); cnt.companies++; }
   if (meta.cfg) { const cur = getCfg(), nc = { ...cur }; for (const k of Object.keys(meta.cfg)) if (meta.cfg[k] && (!cur[k] || cur[k] === DEF_CFG[k])) nc[k] = meta.cfg[k]; setCfg(nc); }
   return cnt;
 }
@@ -1174,7 +1188,7 @@ function workerSummary(w) {
   const [from, to] = presetRange(S.wp), st = wStats(w.id, from, to), bal = wBalance(w.id);
   const lab = S.wp === 'month' ? 'questo mese' : S.wp === 'lastmonth' ? 'mese scorso' : 'tutto il periodo';
   let t = `Riepilogo ore — ${w.name}\nPeriodo: ${lab}\n\n`;
-  st.es.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(e => { t += `${fmtD(e.date)} • ${[e.client, e.place].filter(Boolean).join(' – ') || '—'} • ${nf(e.hours)} h × ${eur(e.rate)} = ${eur(e.hours * e.rate)}\n`; });
+  st.es.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(e => { t += `${fmtD(e.date)} • ${[e.client, e.place].filter(Boolean).join(' – ') || '—'} • ${e.fix ? 'a corpo ' + eur(e.rate) : nf(e.hours) + ' h × ' + eur(e.rate) + ' = ' + eur(e.hours * e.rate)}\n`; });
   t += `\nOre totali: ${nf(st.hours)}\nMaturato: ${eur(st.earned)}\nPagato: ${eur(st.paid)}\n`;
   if (st.ps.length) { t += '\nPagamenti:\n'; st.ps.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(p => { t += `${fmtD(p.date)} • ${eur(p.amount)}${p.note ? ' (' + p.note + ')' : ''}\n`; }); }
   t += `\n${bal >= 0 ? 'Saldo da pagare' : 'Anticipo già dato'} (totale): ${eur(Math.abs(bal))}`;
@@ -1247,7 +1261,7 @@ document.addEventListener('click', async e => {
     else if (a === 'setflat') { S.draft.flat = d.v === '1'; S.draft.flatTouched = true; const pb = $('#f-pricebox'); if (pb) pb.innerHTML = priceHtml(); bnbRefresh(); updateSums(); }
     else if (a === 'swhours') { S.draft.showHours = S.draft.showHours === false; $('#hrs-sw').classList.toggle('on', S.draft.showHours); $('#hrs-meta').textContent = S.draft.showHours ? 'Visibili nel rapporto' : 'Nascosti: il cliente non vede operatori e ore'; }
     else if (a === 'hourstoggle') { const rec = await getRec('jobs', S.job.id); rec.showHours = rec.showHours === false; await putRec('jobs', rec); await load(); S.job = S.jobs.find(j => j.id === rec.id) || S.job; render(); toast(rec.showHours ? 'Operatori e ore visibili nel PDF' : 'Operatori e ore nascosti nel PDF'); }
-    else if (a === 'edit') go('form', { draft: { ...S.job, rateTouched: true, flat: S.job.basis === 'flat', flatTouched: true, expenses: S.job.expenses.map(x => ({ ...x })), service: SERVICES.includes(S.job.service) ? S.job.service : 'Altro', serviceOther: SERVICES.includes(S.job.service) ? '' : S.job.service, pairs: S.job.pairs.map(p => ({ b: p.b, a: p.a })), sb: (S.job.sb || []).slice(), sa: (S.job.sa || []).slice(), crew: S.job.crew.map(c => ({ ...c })), videos: S.job.videos.map(v => ({ ...v })), uploads: { ...S.job.uploads }, bnb: S.job.bnb ? JSON.parse(JSON.stringify(S.job.bnb)) : null } });
+    else if (a === 'edit') go('form', { draft: { ...S.job, rateTouched: true, flat: S.job.basis === 'flat', flatTouched: true, expenses: S.job.expenses.map(x => ({ ...x })), service: SERVICES.includes(S.job.service) ? S.job.service : 'Altro', serviceOther: SERVICES.includes(S.job.service) ? '' : S.job.service, pairs: S.job.pairs.map(p => ({ b: p.b, a: p.a })), sb: (S.job.sb || []).slice(), sa: (S.job.sa || []).slice(), crew: S.job.crew.map(c => ({ ...c })), videos: S.job.videos.map(v => ({ ...v })), uploads: { ...S.job.uploads }, bnb: S.job.bnb ? JSON.parse(JSON.stringify(S.job.bnb)) : null, apt: S.job.apt ? JSON.parse(JSON.stringify(S.job.apt)) : null } });
     else if (a === 'pickclient') { S.draft.client = d.v; $('#f-client').value = d.v; applyCompanyRate(); }
     else if (a === 'step') {
       const f = d.f, dl = parseFloat(d.d), min = f === 'workers' ? 1 : 0.5;
@@ -1267,6 +1281,7 @@ document.addEventListener('click', async e => {
     else if (a === 'rmpair') { S.draft.pairs.splice(+d.i, 1); redrawPairs(); }
     else if (a === 'addpair') { S.draft.pairs.push({ b: null, a: null }); redrawPairs(); }
     else if (bnbClick(a, d)) { }
+    else if (await aptClick(a, d)) { }
     else if (a === 'bnbsavepreset') await bnbSavePreset();
     else if (a === 'bnbdelpreset') { const p = S.presets.find(x => x.uid === S.bpsel); if (p && confirm('Eliminare il preset “' + p.name + '”?')) { await delRec('presets', p.id); S.bpsel = ''; await load(); $('#bnb-preset').innerHTML = bnbPresetHtml(); toast('Preset eliminato'); } }
     else if (a === 'bnbded') bnbDedSheet(S.job);
@@ -1386,6 +1401,7 @@ document.addEventListener('input', e => {
   if (ds.fd) { S.f[ds.fd] = el.value; redrawHome(); return; }
   if (ds.ct !== undefined && S.cd) { const [i, k] = ds.ct.split(':'); if (S.cd.contacts[+i]) S.cd.contacts[+i][k] = el.value; return; }
   if (bnbInput(el)) return;
+  if (aptInput(el)) return;
   if (ds.f && S.draft) {
     const f = ds.f, v = el.value, numeric = ['workers', 'hours', 'rate'].includes(f);
     S.draft[f] = numeric ? (parseFloat(v) || 0) : v;
@@ -1430,6 +1446,7 @@ document.addEventListener('change', async e => {
   const el = e.target, ds = el.dataset;
   try {
     if (ds.bps !== undefined) { bnbApplyPreset(el.value); return; }
+    if (await aptChange(el)) return;
     if (ds.rp) { S.rp[ds.rp] = el.value; render(); return; }
     if (ds.ms !== undefined) { S.ms = el.value; redrawMat(); return; }
     if (el.matches('input[data-mphoto]') && el.files[0]) { const f = el.files[0]; el.value = ''; S.md.photo = await resizeBlob(f, 700, 0.82); $('#mphoto').innerHTML = mphotoHtml(S.md); return; }
@@ -1522,7 +1539,7 @@ async function setStatus(id, st) {
 async function syncEntries(job) {
   for (const en of (await raw('entries')).filter(x => x.jobId === job.id)) await delRec('entries', en.id);
   if (isPlanned(job)) return;
-  for (const c of job.crew) await putRec('entries', { uid: uid(), wid: c.wid, date: job.date, hours: c.hours, rate: c.rate, place: job.location, client: job.client, jobId: job.id, note: '' });
+  for (const c of job.crew) await putRec('entries', { uid: uid(), wid: c.wid, date: job.date, hours: c.hours, rate: c.rate, fix: !!c.fix, place: job.apt ? [job.apt.name, job.location].filter(Boolean).join(' – ') : job.location, client: job.client, jobId: job.id, note: '' });
 }
 async function saveJob() {
   const d = S.draft;
@@ -1531,7 +1548,7 @@ async function saveJob() {
   if (!(d.workers >= 1)) return toast('Gli operatori devono essere almeno 1');
   if (!(d.hours > 0)) return toast('Inserisci le ore di lavoro');
   if ((d.videos || []).some(v => !v.url && !v.err)) return toast('Attendi la fine del caricamento dei video');
-  const crew = d.crew.filter(c => c.wid && c.hours > 0).map(c => ({ wid: c.wid, hours: c.hours, rate: c.rate || 0, ht: !!c.ht }));
+  const crew = d.crew.filter(c => c.wid && c.hours > 0).map(c => ({ wid: c.wid, hours: c.hours, rate: c.rate || 0, ht: !!c.ht, ...(c.fix ? { fix: true } : {}) }));
   const pairs = d.pairs.filter(p => p.b || p.a).map(p => ({ b: p.b || null, a: p.a || null }));
   const sb = (d.sb || []).slice(), sa = (d.sa || []).slice();
   const first = (pairs.find(p => p.a) || {}).a || (pairs.find(p => p.b) || {}).b || sa[0] || sb[0] || d.msgShot || null;
@@ -1547,7 +1564,7 @@ async function saveJob() {
     service: d.service === 'Altro' ? ((d.serviceOther || '').trim() || 'Altro') : d.service, showHours: d.showHours !== false, workers: Math.round(d.workers), hours: d.hours, notes: (d.notes || '').trim(),
     rate: d.rate || 0, basis: jobBasis(d), crew,
     videos: (d.videos || []).filter(v => v.url).map(v => ({ id: v.id, name: v.name, size: v.size, url: v.url })), uploads: d.uploads || {},
-    pairs, sb, sa, bnb: d.service === BNB ? cleanBnb(d.bnb) : null, ownerName: (d.ownerName || '').trim(), ownerPhone: (d.ownerPhone || '').trim(), floor: (d.floor || '').trim(), timeEnd: d.timeEnd || '', msgShot: d.msgShot || null, thumb: first ? await makeThumb(first) : '', created: d.created || Date.now()
+    pairs, sb, sa, bnb: d.service === BNB ? cleanBnb(d.bnb) : null, apt: d.apt || null, ownerName: (d.ownerName || '').trim(), ownerPhone: (d.ownerPhone || '').trim(), floor: (d.floor || '').trim(), timeEnd: d.timeEnd || '', msgShot: d.msgShot || null, thumb: first ? await makeThumb(first) : '', created: d.created || Date.now()
   };
   const id = await putRec('jobs', job); job.id = d.id || id;
   await syncEntries(job);
@@ -2015,10 +2032,12 @@ function drawFlowItem(x, it, links, rects) {
   else if (it.k === 'thead') {
     rr(x, M, Y, W, TH_ - 6, 14); x.fillStyle = C.p; x.fill(); const hy = Y + 25;
     if (it.c === 'j' || it.c === 'jp') { const pr = it.c === 'jp'; T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Indirizzo e servizio', M + 190, hy, 22, '700', C.b); T(x, 'Orario', M + (pr ? 600 : 700), hy, 22, '700', C.b); T(x, 'Ore', M + (pr ? 860 : W - 24), hy, 22, '700', C.b, 'right'); if (pr) T(x, 'Prezzo', M + W - 24, hy, 22, '700', C.b, 'right'); }
+    else if (it.c === 'l') { T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Luogo', M + 230, hy, 22, '700', C.b); T(x, 'Tipo', M + 590, hy, 22, '700', C.b); T(x, 'Grandi', M + W - 150, hy, 22, '700', C.b, 'right'); T(x, 'Piccoli', M + W - 24, hy, 22, '700', C.b, 'right'); }
     else if (it.c === 'm') { T(x, 'Prodotto', M + 148, hy, 22, '700', C.b); T(x, 'Link', M + 696, hy, 22, '700', C.b); T(x, 'Quantità', M + W - 24, hy, 22, '700', C.b, 'right'); }
     else if (it.c === 'p') { T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Nota', M + 250, hy, 22, '700', C.b); T(x, 'Importo', M + 760, hy, 22, '700', C.b, 'right'); T(x, 'Ricevuta', M + W - 24, hy, 22, '700', C.b, 'right'); }
     else { T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Luogo', M + 250, hy, 22, '700', C.b); T(x, 'Ore', M + 790, hy, 22, '700', C.b, 'right'); T(x, 'Paga', M + 920, hy, 22, '700', C.b, 'right'); T(x, it.c === 'c' ? 'Coperto' : 'Totale', M + W - 24, hy, 22, '700', C.b, 'right'); }
   }
+  else if (drawExtraRow(x, it, links, rects, Y, zebra)) { }
   else if (it.k === 'mcat') { rr(x, M, Y + 8, W, 46, 12); x.fillStyle = C.bd; x.fill(); T(x, it.t.toUpperCase(), M + 24, Y + 32, 22, '800', C.p); }
   else if (it.k === 'mrow') {
     const m = it.r, h = it.h, cy = Y + h / 2 - 3, ts = 104, ty = Y + (h - 6 - ts) / 2;
@@ -2036,7 +2055,7 @@ function drawFlowItem(x, it, links, rects) {
     const e = it.k === 'crow' ? it.r.e : it.r, amt = it.k === 'crow' ? it.r.covered : e.hours * e.rate, hrs = it.k === 'crow' && it.r.total > 0 ? e.hours * it.r.covered / it.r.total : e.hours;
     let pl = e.place || '—'; if (it.k === 'crow') { const f = it.r.before + it.r.covered; if (f < it.r.total - 0.005) pl += ' (parziale)'; else if (it.r.before > 0.005) pl += ' (saldo)'; }
     T(x, fmtD(e.date), M + 24, cy, 26, '600', C.ink); T(x, pl, M + 250, cy, fit(x, pl, 440, 26, '400'), '400', C.ink);
-    T(x, nf(hrs) + ' h', M + 790, cy, 26, '600', C.ink, 'right'); T(x, eur(e.rate), M + 920, cy, 24, '400', C.mu, 'right'); T(x, eur(amt), M + W - 24, cy, 26, '700', C.p, 'right');
+    T(x, e.fix ? 'a corpo' : nf(hrs) + ' h', M + 790, cy, 26, '600', C.ink, 'right'); if (!e.fix) T(x, eur(e.rate), M + 920, cy, 24, '400', C.mu, 'right'); T(x, eur(amt), M + W - 24, cy, 26, '700', C.p, 'right');
   }
   else if (it.k === 'prow') {
     const pm = it.r; zebra(PR_); const cy = Y + PR_ / 2 - 3, nt = pm.note || 'Pagamento';
@@ -2048,7 +2067,7 @@ function drawFlowItem(x, it, links, rects) {
   }
   else if (it.k === 'jrow') {
     zebra(JR_); const j = it.r, pr = it.pr, hid = j.showHours === false, cy = Y + 36, aw = pr ? 380 : 470, ad = j.location || '—', rx = M + (pr ? 860 : W - 24);
-    T(x, fmtD(j.date), M + 24, cy, 25, '700', C.p); T(x, ad, M + 190, cy, fit(x, ad, aw, 25, '600'), '600', C.ink); T(x, j.service, M + 190, cy + 34, fit(x, j.service, aw, 21, '400'), '400', C.mu);
+    T(x, fmtD(j.date), M + 24, cy, 25, '700', C.p); T(x, ad, M + 190, cy, fit(x, ad, aw, 25, '600'), '600', C.ink); { const sv = j.service + (j.apt && kitN(j.apt.kits || {}) ? ' • ' + kitN(j.apt.kits) + (kitN(j.apt.kits) === 1 ? ' kit' : ' kit') : ''); T(x, sv, M + 190, cy + 34, fit(x, sv, aw, 21, '400'), '400', C.mu); }
     T(x, hid || !j.time ? '—' : j.time + (j.timeEnd ? ' – ' + j.timeEnd : ''), M + (pr ? 600 : 700), cy, 24, '600', C.ink);
     T(x, hid ? '—' : nf(j.hours) + ' h', rx, cy, 25, '700', C.ink, 'right'); if (!hid) T(x, wTxt(j.workers), rx, cy + 34, 20, '400', C.mu, 'right');
     if (pr) T(x, revenue(j) > 0 ? eur(revenue(j)) : '—', M + W - 24, cy, 26, '700', C.p, 'right');
@@ -2073,7 +2092,7 @@ async function renderFlowPdf(o) {
   const pages = [[]]; let y = o.startY, pi = 0, lastHead = null;
   for (const it of items) {
     if (it.k === 'thead') lastHead = it;
-    if (y + (it.need || it.h) > LIM) { pages.push([]); pi++; y = 200; if (lastHead && ['hrow', 'crow', 'prow', 'jrow', 'mrow'].includes(it.k)) { pages[pi].push({ ...lastHead, y }); y += lastHead.h; } }
+    if (y + (it.need || it.h) > LIM) { pages.push([]); pi++; y = 200; if (lastHead && ['hrow', 'crow', 'prow', 'jrow', 'mrow', 'lrow'].includes(it.k)) { pages[pi].push({ ...lastHead, y }); y += lastHead.h; } }
     pages[pi].push({ ...it, y }); y += it.h;
   }
   const n = pages.length, pdfPages = [], prevs = [];
@@ -2146,6 +2165,406 @@ async function makePaymentPdf(w, pm, opts = {}) {
     }
   } });
 }
+
+/* ====== APPARTAMENTI (B&B per azienda), KIT, MATERIALE, AGENDA OPERATORI, LAVANDERIA ====== */
+const ATYPES = { mono: ['Monolocale', 1], bi: ['Bilocale', 1], tri: ['Trilocale', 2], quad: ['Quadrilocale', 2] };
+const newApt = () => ({ name: '', client: '', address: '', type: 'mono', bd: 1, bs: 0, inc: 1, price: 0, pm: false, pay: 0, hours: 2, exp: [], cons: S.amats.filter(m => m.def > 0).map(m => ({ mid: m.uid, qty: m.def })), gate: '', doors: [], acc: '', video: null, videoName: '', videoUrl: '' });
+const aptBeds = a => (a.bd || 0) + (a.bs || 0);
+const aptAuto = a => { const p = (compOf(a.client) || {}).aprice || {}; const inc = a.inc == null ? ATYPES[a.type][1] : a.inc; return (p[a.type] || 0) + Math.max(0, aptBeds(a) - inc) * (p.bed || 0); };
+const kitUnit = sz => { const c = getCfg(), l = S.laundries.find(x => x.uid === c.kitLaundry) || S.laundries[0]; if (!l) return 0; const p = (l.prices || {})[sz] || {}; return (c.kitMode === 'pick' ? p.pick : p.deliv) || 0; };
+const kitN = k => (k.L || 0) + (k.S || 0);
+function aptCost(j) { const a = j && j.apt; if (!a) return 0; const k = a.kits || {}, kc = a.kc || {}; return (k.L || 0) * (kc.L || 0) + (k.S || 0) * (kc.S || 0) + (a.cons || []).reduce((s, c) => s + (c.qty || 0) * (c.cost || 0), 0) + (a.exp || []).reduce((s, e) => s + (e.amount || 0), 0); }
+const amatOf = u => S.amats.find(x => x.uid === u);
+function aptTemplateCost(a) { const n = Math.max(1, aptBeds(a)), kits = (a.bd || 0) * kitUnit('L') + (a.bs || 0) * kitUnit('S'), cons = (a.cons || []).reduce((s, c) => s + (c.qty || 0) * n * ((amatOf(c.mid) || {}).cost || 0), 0), exp = (a.exp || []).reduce((s, e) => s + (e.amount || 0), 0); return { kits, cons, exp }; }
+function aptSnapshot(a) {
+  const kits = { L: a.bd || 0, S: a.bs || 0 }, n = Math.max(1, kits.L + kits.S);
+  return { uid: a.uid, name: a.name, kits, kc: { L: kitUnit('L'), S: kitUnit('S') }, pay: a.pay || 0, exp: (a.exp || []).map(e => ({ label: e.label, amount: e.amount || 0 })),
+    cons: (a.cons || []).map(c => { const m = amatOf(c.mid); return m ? { mid: m.uid, name: m.name, unit: m.unit || 'pz', qty: (c.qty || 0) * n, cost: m.cost || 0 } : null; }).filter(Boolean) };
+}
+async function createAptJob(a, date, wid, time) {
+  if (!compOf(a.client)) await putRec('companies', { uid: uid(), name: a.client, rate: 0, basis: 'flat', note: '' }), await load();
+  const no = Math.max(0, ...S.jobs.filter(x => lc(x.client) === lc(a.client)).map(x => x.no || 0)) + 1, snap = aptSnapshot(a);
+  const job = { no, uid: uid(), client: a.client, date, location: a.address || '', status: 'agreed', due: '', received: 0, time: time || '', timeEnd: '', siteUid: '', expenses: [], service: BNB, showHours: true, workers: 1, hours: a.hours > 0 ? a.hours : 2, notes: '', rate: a.price || 0, basis: 'flat',
+    crew: wid ? [{ wid, hours: 1, rate: a.pay || 0, ht: false, fix: true }] : [], videos: [], uploads: {}, pairs: [], sb: [], sa: [], bnb: { ...cleanBnb(newBnb()), apt: a.name, beds: aptBeds(a) }, ownerName: '', ownerPhone: '', floor: '', msgShot: null, thumb: '', created: Date.now(), apt: snap };
+  await putRec('jobs', job);
+}
+
+/* --- elenco appartamenti --- */
+const aptRow = a => `<div class="card click" data-act="apt" data-id="${a.id}"><div class="rowb"><b class="nm">${esc(a.name)}</b><span class="pill gold">${ATYPES[a.type][0]}</span></div>
+  <div class="meta">${esc(a.address || '—')} • ${a.bd || 0} matrim. + ${a.bs || 0} sing.${a.price > 0 ? ' • ' + eur(a.price) : ''}</div></div>`;
+VIEWS.apts = () => {
+  const q = lc(S.sq || ''), l = S.apts.filter(a => !q || lc(a.name + ' ' + a.address + ' ' + a.client).includes(q)), cos = [...new Set(l.map(a => a.client || '—'))].sort();
+  return topbar('Appartamenti', { action: `<button class="icon-btn" data-act="newapt" aria-label="Nuovo appartamento">${ic('plus')}</button>` }) + `<div class="wrap">
+  ${S.apts.length ? `<div class="search" style="margin-bottom:12px">${ic('search')}<input data-aq type="search" placeholder="Cerca appartamento, via, azienda..." value="${esc(S.sq || '')}"></div><button class="btn gold addpair" data-act="aptpickday" data-d="${todayStr()}" style="margin-bottom:12px">${ic('cal')} Pianifica appartamenti in agenda</button>` : ''}
+  <div id="alist">${cos.map(c => `<div class="mcat">${esc(c)}</div>${l.filter(a => (a.client || '—') === c).map(aptRow).join('')}`).join('') || '<div class="empty"><b>Nessun appartamento</b>Registra ogni appartamento una sola volta: azienda, tipo, letti, prezzo, compenso, kit, codici e video di accesso. Poi lo scegli in agenda.</div>'}</div></div>` + navHtml();
+};
+const aptExpHtml = a => (a.exp || []).map((x, i) => `<div class="two" style="grid-template-columns:1fr 100px 42px;align-items:end;margin-bottom:8px"><input class="in" data-ax="${i}:label" value="${esc(x.label)}" placeholder="Spesa (es: parcheggio)"><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-ax="${i}:amount" value="${x.amount || ''}" placeholder="€"><button type="button" class="icon-btn" data-act="aexrm" data-i="${i}">${ic('x')}</button></div>`).join('') + `<button type="button" class="btn sec addpair" data-act="aexadd">${ic('plus')} Aggiungi spesa</button>`;
+const aptConsHtml = a => (a.cons || []).map((c, i) => { const m = amatOf(c.mid); return m ? `<div class="bq"><div><b>${esc(m.name)}</b><small>per ogni kit • ${m.cost > 0 ? eur(m.cost) + ' / ' + esc(m.unit || 'pz') : 'senza prezzo'}</small></div><div style="display:flex;gap:6px;align-items:center"><div class="step"><button type="button" data-act="acq" data-i="${i}" data-d="-1">−</button><input readonly value="${c.qty}"><button type="button" data-act="acq" data-i="${i}" data-d="1">+</button></div><button type="button" class="icon-btn" data-act="acrm" data-i="${i}">${ic('x')}</button></div></div>` : ''; }).join('')
+  + (S.amats.length ? `<select class="in" data-acadd style="margin-top:8px"><option value="">+ Aggiungi materiale...</option>${S.amats.filter(m => !(a.cons || []).some(c => c.mid === m.uid)).map(m => `<option value="${m.uid}">${esc(m.name)}</option>`).join('')}</select>` : `<div class="hint">Prima crea la lista in “Materiale appartamenti”.</div>`);
+const aptDoorsHtml = a => (a.doors || []).map((x, i) => `<div class="two" style="grid-template-columns:1fr 1fr 42px;align-items:end;margin-bottom:8px"><input class="in" data-ad="${i}:label" value="${esc(x.label)}" placeholder="Es: Portone, Porta int. 7"><input class="in" data-ad="${i}:code" value="${esc(x.code)}" placeholder="Codice"><button type="button" class="icon-btn" data-act="adoorrm" data-i="${i}">${ic('x')}</button></div>`).join('') + `<button type="button" class="btn sec addpair" data-act="adooradd">${ic('plus')} Aggiungi porta / codice</button>`;
+const aptVideoHtml = a => a.video ? `<div class="rowb"><div><b class="nm">${esc(a.videoName || 'Video')}</b><div class="meta">${mb(a.video.size)}${a.videoUrl ? ' • già online ✓' : ' • verrà caricato online quando invii il PDF'}</div></div><button type="button" class="chip" data-act="avrm">Rimuovi</button></div>` : `<label class="btn sec fl">${ic('imgs')} Carica video di accesso<input type="file" accept="video/*" data-avideo></label>`;
+function aptSumHtml(a) {
+  const t = aptTemplateCost(a), pay = a.pay || 0, u = (a.price || 0) - pay - t.kits - t.cons - t.exp, row = (l, v, b) => `<div class="li slim"><div><b>${l}</b></div><div class="amt"><b ${b ? 'class="paid"' : ''}>${v}</b></div></div>`;
+  return row('Prezzo dall’azienda', eur(a.price || 0)) + row('Compenso operatore', '− ' + eur(pay)) + row('Kit (lavanderia)', '− ' + eur(t.kits)) + row('Consumi', '− ' + eur(t.cons)) + row('Spese', '− ' + eur(t.exp)) + row('Utile per visita', eur(u), true)
+    + (!S.laundries.length && aptBeds(a) ? '<div class="meta" style="margin-top:6px">Per includere il costo dei kit, aggiungi i prezzi in “Lavanderia”.</div>' : '');
+}
+const aptPriceNote = a => { const au = aptAuto(a), c = compOf(a.client); return !c ? 'Scegli l’azienda per usare il suo listino.' : a.pm ? `Prezzo modificato a mano • listino: ${eur(au)} <button type="button" class="chip" data-act="aptauto">Usa listino</button>` : au > 0 ? `Dal listino di ${esc(c.name)}: ${eur(au)}` : `Imposta i prezzi nel listino dell’azienda (Aziende ← ${esc(c.name)}).`; };
+VIEWS.aptform = () => {
+  const a = S.ad, ids = Object.keys(ATYPES);
+  return topbar(a.id ? 'Appartamento' : 'Nuovo appartamento') + `<div class="wrap">
+  <div class="card"><h2>Appartamento</h2>
+    <label class="f" style="margin-top:0">Nome / riferimento</label><input class="in" data-a="name" value="${esc(a.name)}" placeholder="Es: Casa Rossi - int. 7">
+    <label class="f">Azienda</label><select class="in" data-a="client"><option value="">— scegli —</option>${S.companies.map(c => `<option ${c.name === a.client ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+    <label class="f">Indirizzo</label><input class="in" data-a="address" value="${esc(a.address)}" placeholder="Via, numero, città">
+    <label class="f">Tipo di appartamento</label><div class="chips tight" id="atype">${ids.map(k => `<button type="button" class="chip ${a.type === k ? 'on' : ''}" data-act="atype" data-v="${k}">${ATYPES[k][0]}</button>`).join('')}</div>
+    <div class="bq" style="margin-top:8px"><div><b>Letti matrimoniali</b><small>kit grande</small></div><div class="step"><button type="button" data-act="abed" data-k="bd" data-d="-1">−</button><input type="number" inputmode="numeric" min="0" data-a="bd" value="${a.bd || 0}"><button type="button" data-act="abed" data-k="bd" data-d="1">+</button></div></div>
+    <div class="bq"><div><b>Letti singoli</b><small>kit piccolo</small></div><div class="step"><button type="button" data-act="abed" data-k="bs" data-d="-1">−</button><input type="number" inputmode="numeric" min="0" data-a="bs" value="${a.bs || 0}"><button type="button" data-act="abed" data-k="bs" data-d="1">+</button></div></div>
+    <label class="f">Letti inclusi nel prezzo base</label><input class="in" type="number" inputmode="numeric" min="0" data-a="inc" value="${a.inc == null ? ATYPES[a.type][1] : a.inc}"><div class="meta">I letti oltre questo numero si pagano con il prezzo “letto extra” dell’azienda.</div>
+  </div>
+  <div class="card priv"><h2>Prezzi <small>privato • non nel PDF</small></h2>
+    <label class="f" style="margin-top:0">Prezzo per questo appartamento (€)</label><input class="in" id="a-price" type="number" inputmode="decimal" step="0.5" min="0" data-a="price" value="${a.price || ''}"><div class="meta" id="a-pnote">${aptPriceNote(a)}</div>
+    <div class="two"><div><label class="f">Compenso operatore (€)</label><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-a="pay" value="${a.pay || ''}"></div><div><label class="f">Ore previste</label><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-a="hours" value="${a.hours || ''}"></div></div>
+    <label class="f">Spese base di questo appartamento</label><div id="a-exp">${aptExpHtml(a)}</div>
+  </div>
+  <div class="card priv"><h2>Consumi per ogni kit <small>privato • non nel PDF</small></h2><div id="a-cons">${aptConsHtml(a)}</div><div class="hint" style="margin-top:8px">Toglie o aggiungi quello che serve in questo appartamento (es. niente macchina del caffè → togli le capsule).</div></div>
+  <div class="card priv"><h2>Utile stimato</h2><div id="a-sum">${aptSumHtml(a)}</div></div>
+  <div class="card"><h2>Accesso <small>va nel PDF dell’operatore</small></h2>
+    <label class="f" style="margin-top:0">Codice cancello / portone esterno</label><input class="in" data-a="gate" value="${esc(a.gate)}" placeholder="Es: 1234#">
+    <label class="f">Porte e codici</label><div id="a-doors">${aptDoorsHtml(a)}</div>
+    <label class="f">Indicazioni per arrivare</label><textarea class="in" data-a="acc" placeholder="Es: scala B, secondo piano, chiavi nella cassetta">${esc(a.acc)}</textarea>
+    <label class="f">Video per arrivare all’appartamento</label><div id="a-video">${aptVideoHtml(a)}</div>
+  </div>
+  ${a.id ? `<button class="btn sec" data-act="aptjob">${ic('plus')} Pianifica in agenda</button><div class="row"><button class="btn dg" data-act="delapt">${ic('trash')} Elimina appartamento</button></div>` : ''}
+  </div><div class="bbar"><button class="btn" data-act="saveapt">Salva</button></div>`;
+};
+const aptRefresh = () => { const a = S.ad, p = $('#a-price'); if (p && !a.pm) p.value = a.price || ''; const n = $('#a-pnote'); if (n) n.innerHTML = aptPriceNote(a); const s = $('#a-sum'); if (s) s.innerHTML = aptSumHtml(a); };
+async function saveApt() {
+  const a = S.ad; a.name = (a.name || '').trim(); if (!a.name) return toast('Scrivi il nome dell’appartamento'); if (!a.client) return toast('Scegli l’azienda');
+  if (!a.uid) a.uid = uid(); a.exp = (a.exp || []).filter(x => (x.label || '').trim() || x.amount > 0); a.doors = (a.doors || []).filter(x => (x.label || '').trim() || (x.code || '').trim()); a.inc = a.inc == null ? ATYPES[a.type][1] : a.inc;
+  await putRec('apts', a); await load(); toast('Salvato ✓'); goBack();
+}
+/* --- materiale appartamenti (catalogo consumi) --- */
+const AMAT_BASE = [['Carta igienica', 'rotoli', 2], ['Sapone', 'pz', 2], ['Shampoo', 'pz', 2], ['Capsule caffè', 'capsule', 4], ['Zucchero', 'bustine', 10]];
+VIEWS.amats = () => {
+  const l = S.amd;
+  return topbar('Materiale appartamenti') + `<div class="wrap"><div class="hint">Elenco dei consumi che lasci negli appartamenti, con il <b>prezzo di ogni pezzo</b>. Poi in ogni appartamento scegli quanti ne servono per ogni kit.</div>
+  <div id="amrows">${l.map((m, i) => `<div class="card"><div class="two" style="grid-template-columns:1fr 42px;align-items:end"><div><label class="f" style="margin-top:0">Nome</label><input class="in" data-am="${i}:name" value="${esc(m.name)}" placeholder="Es: Capsule caffè"></div><button type="button" class="icon-btn" data-act="amrm" data-i="${i}">${ic('trash')}</button></div>
+    <div class="two"><div><label class="f">Unità</label><input class="in" data-am="${i}:unit" value="${esc(m.unit || 'pz')}"></div><div><label class="f">Prezzo di 1 pezzo (€)</label><input class="in" type="number" inputmode="decimal" step="0.01" min="0" data-am="${i}:cost" value="${m.cost || ''}"></div></div><label class="f">Quantità standard per ogni kit</label><input class="in" type="number" inputmode="numeric" min="0" data-am="${i}:def" value="${m.def || ''}"></div>`).join('') || '<div class="empty"><b>Nessun materiale</b>Aggiungi i consumi o carica la lista di base.</div>'}</div>
+  <button class="btn sec addpair" data-act="amadd">${ic('plus')} Aggiungi materiale</button>
+  ${l.length ? '' : `<button class="btn sec" data-act="ambase" style="margin-top:8px">Carica lista di base (carta, sapone, shampoo, caffè, zucchero)</button>`}
+  </div><div class="bbar"><button class="btn" data-act="saveamats">Salva</button></div>`;
+};
+async function saveAmats() {
+  const keep = new Set();
+  for (const m of S.amd) { m.name = (m.name || '').trim(); if (!m.name) continue; if (!m.uid) m.uid = uid(); const o = { ...m, cost: m.cost || 0, unit: (m.unit || 'pz').trim() || 'pz' }; const id = await putRec('amats', o); keep.add(m.id || id); }
+  for (const m of S.amats) if (!keep.has(m.id)) await delRec('amats', m.id);
+  await load(); toast('Salvato ✓'); goBack();
+}
+/* --- pianificazione appartamenti in agenda --- */
+VIEWS.aptpick = () => {
+  const p = S.ap, cos = [...new Set(S.apts.map(a => a.client || '—'))].sort(), n = Object.values(p.sel).filter(x => x.on).length;
+  return topbar('Pianifica appartamenti') + `<div class="wrap"><div class="card"><label class="f" style="margin-top:0">Giorno</label><input class="in" type="date" data-ap="date" value="${esc(p.date)}"></div>
+  <div id="aplist">${cos.map(c => `<div class="mcat">${esc(c)}</div>${S.apts.filter(a => (a.client || '—') === c).map(a => { const s = p.sel[a.uid] || {}; return `<div class="mrow" style="flex-wrap:wrap"><button class="mck ${s.on ? 'on' : ''}" data-act="apick" data-u="${a.uid}">✓</button><div class="mmain" data-act="apick" data-u="${a.uid}"><div><span class="mname">${esc(a.name)}</span><small>${esc(a.address || '')} • ${ATYPES[a.type][0]}</small></div></div>
+      ${s.on ? `<div class="two" style="width:100%;margin-top:6px"><select class="in" data-apw="${a.uid}"><option value="">Operatore…</option>${S.workers.map(w => `<option value="${w.id}" ${String(s.wid) === String(w.id) ? 'selected' : ''}>${esc(w.name)}${isSelf(w.id) ? ' (io)' : ''}</option>`).join('')}</select><input class="in" type="time" data-apt="${a.uid}" value="${esc(s.time || '')}"></div>` : ''}</div>`; }).join('')}`).join('') || '<div class="empty"><b>Nessun appartamento</b>Registrali prima in “Appartamenti”.</div>'}</div>
+  </div><div class="bbar"><button class="btn" data-act="apcreate" ${n ? '' : 'disabled'}>${n ? 'Crea ' + n + (n === 1 ? ' lavoro' : ' lavori') : 'Scegli gli appartamenti'}</button></div>`;
+};
+async function aptCreateJobs() {
+  const p = S.ap; let n = 0, dup = 0;
+  for (const a of S.apts) { const s = p.sel[a.uid]; if (!s || !s.on) continue; if (S.jobs.some(j => j.date === p.date && j.apt && j.apt.uid === a.uid)) { dup++; continue; } await createAptJob(a, p.date, s.wid ? +s.wid : '', s.time || ''); n++; }
+  await load(); toast(n ? `Creati ${n} lavori in agenda ✓${dup ? ' (' + dup + ' già presenti)' : ''}` : 'Già presenti in agenda'); S.ag = weekStart(p.date); go('agenda', {}, 'replace');
+}
+/* --- scheda appartamento dentro il lavoro (privato, modificabile) --- */
+function aptJobHtml(j) {
+  const a = j.apt; if (!a) return '';
+  const k = a.kits || {}, kc = a.kc || {}, kits = (k.L || 0) * (kc.L || 0) + (k.S || 0) * (kc.S || 0), cons = (a.cons || []).reduce((s, c) => s + (c.qty || 0) * (c.cost || 0), 0), exp = (a.exp || []).reduce((s, e) => s + (e.amount || 0), 0), self = (j.crew || []).length && isSelf(j.crew[0].wid), pay = (j.crew || []).reduce((s, c) => s + (isSelf(c.wid) ? 0 : c.hours * c.rate), 0), stp = (act, i, v) => `<div class="step"><button type="button" data-act="${act}" ${i !== undefined ? `data-i="${i}"` : ''} data-k="${i === undefined ? v : ''}" data-d="-1">−</button><input readonly value="${v === undefined ? '' : ''}"><button type="button" data-act="${act}" data-d="1">+</button></div>`;
+  const kitRow = (sz, lbl) => `<div class="bq"><div><b>Kit ${lbl}</b><small>${kc[sz] > 0 ? eur(kc[sz]) + ' cad.' : 'senza prezzo (vedi Lavanderia)'}</small></div><div class="step"><button type="button" data-act="jk" data-k="${sz}" data-d="-1">−</button><input readonly value="${k[sz] || 0}"><button type="button" data-act="jk" data-k="${sz}" data-d="1">+</button></div></div>`;
+  return `<div class="card priv"><h2>Appartamento <small>privato • non nel PDF</small></h2><div class="meta" style="margin-bottom:8px"><b>${esc(a.name)}</b>${j.location ? ' • ' + mapLink(j.location, j.location) : ''}</div>
+    <label class="f" style="margin-top:0">Operatore</label>
+    <div class="two"><select class="in" data-jwid><option value="">Nessuno</option>${S.workers.map(w => `<option value="${w.id}" ${(j.crew[0] || {}).wid === w.id ? 'selected' : ''}>${esc(w.name)}${isSelf(w.id) ? ' (io)' : ''}</option>`).join('')}</select>
+    <input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-jpay value="${j.crew[0] ? j.crew[0].rate : (a.pay || '')}" placeholder="Compenso €"></div>
+    ${self ? '<div class="meta">Lavoro tuo: il compenso non viene tolto dall’utile.</div>' : ''}
+    ${kitRow('L', 'grande')}${kitRow('S', 'piccolo')}
+    ${(a.cons || []).map((c, i) => `<div class="bq"><div><b>${esc(c.name)}</b><small>${c.cost > 0 ? eur(c.cost) + ' / ' + esc(c.unit) : esc(c.unit)}</small></div><div style="display:flex;gap:6px;align-items:center"><div class="step"><button type="button" data-act="jc" data-i="${i}" data-d="-1">−</button><input readonly value="${c.qty}"><button type="button" data-act="jc" data-i="${i}" data-d="1">+</button></div><button type="button" class="icon-btn" data-act="jcrm" data-i="${i}">${ic('x')}</button></div></div>`).join('')}
+    ${S.amats.filter(m => !(a.cons || []).some(c => c.mid === m.uid)).length ? `<select class="in" data-jcadd style="margin-top:8px"><option value="">+ Aggiungi materiale...</option>${S.amats.filter(m => !(a.cons || []).some(c => c.mid === m.uid)).map(m => `<option value="${m.uid}">${esc(m.name)}</option>`).join('')}</select>` : ''}
+    ${(a.exp || []).map((e, i) => `<div class="li slim"><div><b>${esc(e.label || 'Spesa')}</b></div><div class="amt"><b>${eur(e.amount)}</b> <button type="button" class="icon-btn" data-act="jxrm" data-i="${i}">${ic('x')}</button></div></div>`).join('')}
+    <div style="margin-top:10px">${[['Prezzo', eur(revenue(j))], ['Operatore', '− ' + eur(pay)], ['Kit', '− ' + eur(kits)], ['Consumi', '− ' + eur(cons)], ['Spese', '− ' + eur(exp + expTotalPlain(j))]].map(([l, v]) => `<div class="li slim"><div><b>${l}</b></div><div class="amt"><b>${v}</b></div></div>`).join('')}<div class="li slim"><div><b>Utile</b></div><div class="amt"><b class="paid">${eur(profit(j))}</b></div></div></div></div>`;
+}
+const expTotalPlain = j => (j.expenses || []).reduce((a, e) => a + (e.amount || 0), 0);
+async function aptJobEdit(fn) {
+  const id = S.job.id, rec = await getRec('jobs', id); normJob(rec); fn(rec); await putRec('jobs', rec); await syncEntries(rec); await load(); S.job = S.jobs.find(j => j.id === id) || S.job;
+  const y = scrollY; render(); scrollTo(0, y);
+}
+
+/* --- agenda operatore (PDF) --- */
+const wagPreset = k => { const t = todayStr(), n = { today: 1, '2d': 2, week: 7, '2w': 14, '3w': 21, month: 30 }[k]; return k === 'tomorrow' ? [addDays(t, 1), addDays(t, 1)] : [t, addDays(t, n - 1)]; };
+const wagJobs = () => { const r = S.wa; return S.jobs.filter(j => (!r.from || j.date >= r.from) && (!r.to || j.date <= r.to) && (!r.wid || (j.crew || []).some(c => String(c.wid) === String(r.wid)))).sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99')); };
+VIEWS.wag = () => {
+  const r = S.wa, js = wagJobs();
+  return topbar('Agenda operatore (PDF)') + `<div class="wrap"><div class="hint">Un PDF per l’operatore con <b>indirizzi (link Google Maps)</b>, codici di accesso, indicazioni e video per arrivare. Non mostra mai nomi di aziende o prezzi del cliente.</div>
+  <div class="card"><label class="f" style="margin-top:0">Operatore</label><select class="in" data-wa="wid"><option value="">Tutti gli operatori</option>${S.workers.map(w => `<option value="${w.id}" ${String(r.wid) === String(w.id) ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select>
+    <label class="f">Periodo</label><div class="chips tight" style="flex-wrap:wrap;overflow:visible">${[['today', 'Oggi'], ['tomorrow', 'Domani'], ['2d', '2 giorni'], ['week', '1 settimana'], ['2w', '2 settimane'], ['3w', '3 settimane'], ['month', '1 mese']].map(([k, l]) => `<button class="chip" data-act="wagp" data-k="${k}">${l}</button>`).join('')}</div>
+    <div class="two"><div><label class="f">Dal giorno</label><input class="in" type="date" data-wa="from" value="${esc(r.from)}"></div><div><label class="f">Al giorno</label><input class="in" type="date" data-wa="to" value="${esc(r.to)}"></div></div></div>
+  <div class="card"><div class="rowb"><div><b class="nm">Mostra il compenso</b><div class="meta">${r.pay ? 'Il compenso concordato appare per ogni lavoro' : 'Nascosto'}</div></div><button type="button" class="switch ${r.pay ? 'on' : ''}" data-act="wagpay" aria-label="Mostra il compenso"></button></div></div>
+  <div class="minis q"><div><small>Interventi nel periodo</small><b>${js.length}</b></div><div><small>Con video</small><b>${js.filter(j => j.apt && (S.apts.find(a => a.uid === j.apt.uid) || {}).video).length}</b></div></div>
+  </div><div class="bbar"><button class="btn gold" data-act="wagpdf">${ic('send')} Crea PDF e invia</button></div>`;
+};
+async function wagEnsureVideos(status) {
+  const used = new Set(wagJobs().filter(j => j.apt).map(j => j.apt.uid)); let fail = 0;
+  for (const a of S.apts) { if (!used.has(a.uid) || !a.video || a.videoUrl || !cloudCfg()) continue;
+    try { status('Caricamento video ' + a.name + '...'); const r = await cloudUpload(a.video, { name: a.videoName || 'video', folder: 'appartamenti', tags: 'registro-pulizie' }); const rec = await getRec('apts', a.id); rec.videoUrl = r.secure_url; await putRec('apts', rec); a.videoUrl = r.secure_url; }
+    catch (e) { fail++; } }
+  return fail;
+}
+async function makeWagPdf() {
+  const r = S.wa, js = wagJobs(), w = r.wid ? workerOf(+r.wid) : null, base = await pdfBase({ links: true }), mx = document.createElement('canvas').getContext('2d'), per = r.from || r.to ? `${r.from ? fmtD(r.from) : '…'} – ${r.to ? fmtD(r.to) : '…'}` : 'Tutto il periodo', items = [];
+  items.push({ k: 'title', t: 'Programma di lavoro', h: TT_, need: TT_ + 62 + 190 });
+  let cur = '';
+  for (const j of js) {
+    if (j.date !== cur) { cur = j.date; const d = new Date(cur + 'T00:00:00'); items.push({ k: 'mcat', t: `${DAYS_L[d.getDay()]} ${fmtD(cur)}`, h: 62, need: 62 + 190 }); }
+    const a = j.apt ? S.apts.find(x => x.uid === j.apt.uid) : null, tw = PW - 2 * M - 300, L = [], gx = 'x';
+    const title = (j.time ? j.time + (j.timeEnd ? '–' + j.timeEnd : '') + '  •  ' : '') + (j.apt ? j.apt.name : j.service);
+    wrap(mx, title, tw, 30, '800').forEach((t, i) => L.push({ t, size: 30, wt: '800', col: C.p, gap: 40 }));
+    if (j.location) wrap(mx, j.location, tw, 25, '600').forEach(t => L.push({ t, size: 25, wt: '600', col: C.ink, gap: 34 }));
+    if (j.apt) { const k = j.apt.kits || {}, parts = []; if (k.L) parts.push(k.L + (k.L === 1 ? ' kit grande' : ' kit grandi')); if (k.S) parts.push(k.S + (k.S === 1 ? ' kit piccolo' : ' kit piccoli')); if (parts.length) L.push({ t: 'Kit: ' + parts.join(' + '), size: 25, wt: '700', col: C.ink, gap: 36 }); }
+    else if (j.service) L.push({ t: j.service, size: 24, wt: '400', col: C.mu, gap: 34 });
+    if (r.pay && (j.crew || []).length && (!r.wid || (j.crew.find(c => String(c.wid) === String(r.wid)) || {}).rate > 0)) { const c = r.wid ? j.crew.find(x => String(x.wid) === String(r.wid)) : j.crew[0]; if (c && c.rate > 0) L.push({ t: 'Compenso: ' + eur(c.fix ? c.rate : c.hours * c.rate), size: 25, wt: '700', col: C.p, gap: 36 }); }
+    if (a) {
+      if (a.gate) L.push({ t: 'Cancello / portone: ' + a.gate, size: 26, wt: '800', col: C.pd, gap: 38 });
+      (a.doors || []).forEach(d => wrap(mx, `${d.label || 'Porta'}: ${d.code || ''}`, tw, 26, '800').forEach(t => L.push({ t, size: 26, wt: '800', col: C.pd, gap: 38 })));
+      if (a.acc) wrap(mx, a.acc, tw, 23, '400').slice(0, 4).forEach(t => L.push({ t, size: 23, wt: '400', col: C.mu, gap: 31 }));
+    }
+    const pills = []; if (j.location) pills.push({ label: 'Apri mappa', url: mapUrl(j.location) });
+    if (a && a.videoUrl) pills.push({ label: 'Video di accesso', url: a.videoUrl });
+    const hLines = 36 + L.reduce((s, l) => s + l.gap, 0) + 30, hPills = 30 + pills.length * (LINKH + 16) + 20;
+    items.push({ k: 'arow', lines: L, pills, h: Math.max(hLines, hPills) + 14 });
+  }
+  if (!js.length) items.push({ k: 'none', t: 'Nessun intervento nel periodo', h: 70 });
+  const who = w ? w.name : 'Tutti gli operatori';
+  return renderFlowPdf({ ...base, items, title: 'Programma di lavoro', right: per, contRight: `${who} • ${per}`, startY: 685, drawTop: x => {
+    infoCard(x, M, 385, PW - 2 * M, 110, 'Operatore', who, false);
+    const cw = (PW - 2 * M - 20) / 2; infoCard(x, M, 515, cw, 124, 'Periodo', per, false); infoCard(x, M + cw + 20, 515, cw, 124, 'Interventi', String(js.length), false);
+  } });
+}
+async function openWagPdf() {
+  if (!wagJobs().length) return toast('Nessun intervento nel periodo scelto');
+  $('#modal').innerHTML = `<div class="modal"><div class="load"><div class="spin"></div><span id="wagst">Preparazione del programma...</span></div></div>`;
+  history.pushState({ v: 'modal' }, '');
+  try {
+    const fail = await wagEnsureVideos(t => { const e = $('#wagst'); if (e) e.textContent = t; }); if (fail) toast('Video non caricato online (connessione): il PDF esce senza link video');
+    const { jpegs, pdf } = await makeWagPdf(), urls = jpegs.map(p => URL.createObjectURL(p.blob)); S.mUrls = urls;
+    const nm = S.wa.wid ? safeName((workerOf(+S.wa.wid) || {}).name || 'operatore') : 'Tutti';
+    S.pdf = { blob: pdf, name: `Programma-${nm}-${S.wa.from || 'inizio'}_${S.wa.to || 'oggi'}.pdf`, alt: `Programma-${nm.replace(/[^A-Za-z0-9]+/g, '') || 'x'}.pdf` };
+    pdfModal(urls, 'Anteprima programma');
+  } catch (e) { console.error(e); closeModal(); toast('Problema nella creazione del PDF, riprova'); }
+}
+
+/* --- LAVANDERIA --- */
+const LTYPE = { in: 'Puliti consegnati', out: 'Sporchi ritirati' };
+const lOf = u => S.laundries.find(l => l.uid === u);
+const lMoveAmt = m => m.type === 'in' ? (m.L || 0) * (m.pl || 0) + (m.S || 0) * (m.ps || 0) : 0;
+const lStats = u => { const ms = S.lmoves.filter(m => m.lid === u), ps = S.lpays.filter(p => p.lid === u), s = { inL: 0, inS: 0, outL: 0, outS: 0, due: 0, paid: 0 };
+  ms.forEach(m => { if (m.type === 'in') { s.inL += m.L || 0; s.inS += m.S || 0; s.due += lMoveAmt(m); } else { s.outL += m.L || 0; s.outS += m.S || 0; } }); ps.forEach(p => s.paid += p.amount || 0); s.bal = s.due - s.paid; return s; };
+const lFiltered = () => { const [f, t] = S.lp === 'all' ? ['', ''] : presetRange(S.lp), x = S.lf || { from: '', to: '' }, from = S.lp === 'custom' ? x.from : f, to = S.lp === 'custom' ? x.to : t;
+  return S.lmoves.filter(m => m.lid === S.lid && (!from || m.date >= from) && (!to || m.date <= to) && (!S.lpl || m.place === S.lpl)).sort((a, b) => b.date.localeCompare(a.date) || (b.time || '').localeCompare(a.time || '') || b.id - a.id); };
+const newMove = () => { const l = lOf(S.lid) || {}; return { lid: S.lid, date: todayStr(), time: new Date().toTimeString().slice(0, 5), place: '', type: 'in', by: 'laundry', L: 0, S: 0, pl: 0, ps: 0, note: '' }; };
+const moveAutoPrice = m => { const l = lOf(m.lid) || {}, p = l.prices || {}, k = m.by === 'me' ? 'pick' : 'deliv'; m.pl = (p.L || {})[k] || 0; m.ps = (p.S || {})[k] || 0; };
+VIEWS.laundry = () => {
+  const ls = S.laundries; if (ls.length && !lOf(S.lid)) S.lid = ls[0].uid;
+  const l = lOf(S.lid), c = getCfg();
+  if (!l) return topbar('Lavanderia') + `<div class="wrap"><div class="empty"><b>Nessuna lavanderia</b>Aggiungi la lavanderia con il listino prezzi dei kit (grande e piccolo; consegna o ritiro).</div><button class="btn" data-act="newlaundry">${ic('plus')} Aggiungi lavanderia</button></div>` + navHtml();
+  const st = lStats(l.uid), ms = lFiltered(), places = [...new Set(S.lmoves.filter(m => m.lid === l.uid && m.place).map(m => m.place))].sort(), fs = ms.reduce((a, m) => { const p = a[m.place || '—'] = a[m.place || '—'] || { iL: 0, iS: 0, oL: 0, oS: 0 }; if (m.type === 'in') { p.iL += m.L || 0; p.iS += m.S || 0; } else { p.oL += m.L || 0; p.oS += m.S || 0; } return a; }, {});
+  const tot = ms.reduce((a, m) => { a.iL += m.type === 'in' ? m.L || 0 : 0; a.iS += m.type === 'in' ? m.S || 0 : 0; a.oL += m.type === 'out' ? m.L || 0 : 0; a.oS += m.type === 'out' ? m.S || 0 : 0; a.amt += lMoveAmt(m); return a; }, { iL: 0, iS: 0, oL: 0, oS: 0, amt: 0 });
+  const pays = S.lpays.filter(p => p.lid === l.uid).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  return topbar('Lavanderia', { action: `<button class="icon-btn" data-act="newlaundry" aria-label="Nuova lavanderia">${ic('plus')}</button>` }) + `<div class="wrap">
+  ${ls.length > 1 ? `<div class="chips tight" style="margin-bottom:10px">${ls.map(x => `<button class="chip ${x.uid === l.uid ? 'on' : ''}" data-act="lsel" data-u="${x.uid}">${esc(x.name)}</button>`).join('')}</div>` : ''}
+  <div class="balance ${st.bal > 0.005 ? 'due' : ''}"><small>${esc(l.name)} • ${st.bal < -0.005 ? 'Anticipo già dato' : 'Da pagare'}</small><b>${eur(Math.abs(st.bal))}</b><span>Totale puliti ${eur(st.due)} − pagato ${eur(st.paid)}</span></div>
+  <div class="minis q" style="grid-template-columns:repeat(2,1fr)"><div><small>Kit grandi in lavanderia</small><b>${nf(st.outL - st.inL)}</b></div><div><small>Kit piccoli in lavanderia</small><b>${nf(st.outS - st.inS)}</b></div></div>
+  <div class="row"><button class="btn" data-act="newmove" data-t="in">${ic('plus')} Puliti consegnati</button><button class="btn sec" data-act="newmove" data-t="out">${ic('plus')} Sporchi ritirati</button></div>
+  <div class="row"><button class="btn gold" data-act="newlpay">${ic('euro')} Pagamento</button><button class="btn sec" data-act="editlaundry" style="width:auto;padding:15px 18px">Listino</button></div>
+  <h3 class="sec">Filtro</h3>
+  <div class="chips tight">${[['all', 'Tutto'], ['month', 'Questo mese'], ['lastmonth', 'Mese scorso']].map(([k, t]) => `<button class="chip ${S.lp === k ? 'on' : ''}" data-act="lper" data-k="${k}">${t}</button>`).join('')}</div>
+  <div class="two"><input class="in" type="date" data-lf="from" value="${esc((S.lf || {}).from || '')}"><input class="in" type="date" data-lf="to" value="${esc((S.lf || {}).to || '')}"></div>
+  <select class="in" data-lpl style="margin-top:8px"><option value="">Tutti i luoghi</option>${places.map(p => `<option ${p === S.lpl ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
+  <div class="stats2 three" style="margin-top:12px"><div class="stat"><b>${nf(tot.iL)} + ${nf(tot.iS)}</b><span>Puliti (G + P)</span></div><div class="stat"><b>${nf(tot.oL)} + ${nf(tot.oS)}</b><span>Sporchi (G + P)</span></div><div class="stat"><b>${eur(tot.amt)}</b><span>Importo</span></div></div>
+  ${Object.keys(fs).length ? `<h3 class="sec">Distribuzione per luogo</h3>${Object.entries(fs).map(([p, v]) => `<div class="li slim"><div><b>${esc(p)}</b><small>Puliti ${v.iL} G + ${v.iS} P • Sporchi ${v.oL} G + ${v.oS} P</small></div></div>`).join('')}` : ''}
+  <button class="btn sec" data-act="lpdf" style="margin:12px 0">${ic('send')} Report per la lavanderia (PDF)</button>
+  <h3 class="sec">Movimenti</h3>
+  ${ms.map(m => `<div class="li" data-act="editmove" data-id="${m.id}"><div><b>${esc(fmtD(m.date))}${m.time ? ' ' + esc(m.time) : ''} • ${LTYPE[m.type]}</b><small>${esc(m.place || '—')} • ${m.by === 'me' ? 'portati da me' : 'portati dalla lavanderia'}${m.note ? ' • ' + esc(m.note) : ''}</small></div><div class="amt"><b>${m.L || 0} G + ${m.S || 0} P</b>${m.type === 'in' ? `<small>${eur(lMoveAmt(m))}</small>` : ''}</div></div>`).join('') || '<div class="none">Nessun movimento</div>'}
+  <h3 class="sec">Pagamenti alla lavanderia</h3>
+  ${pays.map(p => `<div class="li" data-act="editlpay" data-id="${p.id}"><div><b>${esc(fmtD(p.date))}</b><small>${esc(p.note || 'Pagamento')}</small></div><div class="amt"><b class="paid">− ${eur(p.amount)}</b></div></div>`).join('') || '<div class="none">Nessun pagamento</div>'}
+  <div class="card priv" style="margin-top:14px"><h2>Costo dei kit negli appartamenti</h2><div class="meta" style="margin-bottom:8px">Quale listino usare per calcolare l’utile degli appartamenti.</div>
+    <select class="in" data-kitl>${ls.map(x => `<option value="${x.uid}" ${(c.kitLaundry || ls[0].uid) === x.uid ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+    <select class="in" data-kitm style="margin-top:8px"><option value="deliv" ${c.kitMode !== 'pick' ? 'selected' : ''}>Prezzo con consegna della lavanderia</option><option value="pick" ${c.kitMode === 'pick' ? 'selected' : ''}>Prezzo con ritiro da parte mia</option></select></div>
+  </div>` + navHtml();
+};
+const dlist = () => `<datalist id="lplaces">${[...new Set([...S.apts.map(a => a.name), ...S.lmoves.map(m => m.place), 'Magazzino'].filter(Boolean))].map(p => `<option value="${esc(p)}">`).join('')}</datalist>`;
+VIEWS.lmove = () => {
+  const m = S.lmd, l = lOf(m.lid) || {};
+  return topbar(m.id ? 'Movimento' : 'Nuovo movimento') + `<div class="wrap"><div class="card"><h2>${esc(l.name || '')}</h2>
+    <div class="chips tight" id="lmtype">${Object.entries(LTYPE).map(([k, t]) => `<button type="button" class="chip ${m.type === k ? 'on' : ''}" data-act="lmtype" data-v="${k}">${t}</button>`).join('')}</div>
+    <div class="two"><div><label class="f">Data</label><input class="in" type="date" data-lm="date" value="${esc(m.date)}"></div><div><label class="f">Ora</label><input class="in" type="time" data-lm="time" value="${esc(m.time)}"></div></div>
+    <label class="f">Luogo (appartamento, magazzino...)</label><input class="in" data-lm="place" list="lplaces" value="${esc(m.place)}" placeholder="Es: Casa Rossi">${dlist()}
+    <label class="f" id="lm-by-l">${m.type === 'in' ? 'Chi ha portato i kit puliti?' : 'Chi ha portato i kit sporchi?'}</label>
+    <div class="chips tight" id="lmby"><button type="button" class="chip ${m.by === 'laundry' ? 'on' : ''}" data-act="lmby" data-v="laundry">La lavanderia</button><button type="button" class="chip ${m.by === 'me' ? 'on' : ''}" data-act="lmby" data-v="me">Io</button></div>
+    <div class="bq" style="margin-top:8px"><div><b>Kit grandi</b></div><div class="step"><button type="button" data-act="lmq" data-k="L" data-d="-1">−</button><input type="number" inputmode="numeric" min="0" data-lm="L" value="${m.L || 0}"><button type="button" data-act="lmq" data-k="L" data-d="1">+</button></div></div>
+    <div class="bq"><div><b>Kit piccoli</b></div><div class="step"><button type="button" data-act="lmq" data-k="S" data-d="-1">−</button><input type="number" inputmode="numeric" min="0" data-lm="S" value="${m.S || 0}"><button type="button" data-act="lmq" data-k="S" data-d="1">+</button></div></div>
+    <div id="lm-prices">${lmPricesHtml(m)}</div>
+    <label class="f">Note (facoltativo)</label><input class="in" data-lm="note" value="${esc(m.note)}">
+  </div>${m.id ? `<div class="row"><button class="btn dg" data-act="dellmove">${ic('trash')} Elimina movimento</button></div>` : ''}</div><div class="bbar"><button class="btn" data-act="savemove">Salva</button></div>`;
+};
+const lmPricesHtml = m => m.type === 'in' ? `<div class="two"><div><label class="f">Prezzo kit grande (€)</label><input class="in" type="number" inputmode="decimal" step="0.01" min="0" data-lm="pl" value="${m.pl || ''}"></div><div><label class="f">Prezzo kit piccolo (€)</label><input class="in" type="number" inputmode="decimal" step="0.01" min="0" data-lm="ps" value="${m.ps || ''}"></div></div><div class="meta" id="lm-tot" style="margin-top:8px">Importo: <b>${eur(lMoveAmt(m))}</b></div>` : '<div class="meta" style="margin-top:8px">I kit sporchi non hanno costo: servono per sapere quanti sono in lavanderia.</div>';
+VIEWS.lpay = () => { const p = S.lpd; return topbar(p.id ? 'Pagamento' : 'Nuovo pagamento') + `<div class="wrap"><div class="card"><h2>${esc((lOf(p.lid) || {}).name || '')}</h2>
+  <label class="f">Data</label><input class="in" type="date" data-o="lpd" data-k="date" value="${esc(p.date)}">
+  <label class="f">Importo pagato (€)</label><input class="in" type="number" inputmode="decimal" step="0.01" min="0" data-o="lpd" data-k="amount" data-t="n" value="${p.amount || ''}">
+  <label class="f">Nota (facoltativo)</label><input class="in" data-o="lpd" data-k="note" value="${esc(p.note)}" placeholder="Es: contanti, bonifico"></div>
+  ${p.id ? `<div class="row"><button class="btn dg" data-act="dellpay">${ic('trash')} Elimina pagamento</button></div>` : ''}</div><div class="bbar"><button class="btn" data-act="savelpay">Salva</button></div>`; };
+VIEWS.lform = () => { const l = S.ld, p = l.prices; return topbar(l.id ? 'Lavanderia' : 'Nuova lavanderia') + `<div class="wrap"><div class="card"><h2>Dati</h2>
+  <label class="f" style="margin-top:0">Nome lavanderia</label><input class="in" data-o="ld" data-k="name" value="${esc(l.name)}"><label class="f">Telefono</label><input class="in" inputmode="tel" data-o="ld" data-k="phone" value="${esc(l.phone)}"></div>
+  <div class="card priv"><h2>Listino prezzi <small>per kit • privato</small></h2><div class="meta">Il prezzo cambia se consegna la lavanderia o se vai a ritirare tu. Se i prezzi cambiano, aggiornali qui.</div>
+  ${[['L', 'Kit grande'], ['S', 'Kit piccolo']].map(([s, t]) => `<label class="f">${t}</label><div class="two"><div><small class="meta">Consegna lavanderia (€)</small><input class="in" type="number" inputmode="decimal" step="0.01" min="0" data-lp="${s}:deliv" value="${p[s].deliv || ''}"></div><div><small class="meta">Ritiro da parte mia (€)</small><input class="in" type="number" inputmode="decimal" step="0.01" min="0" data-lp="${s}:pick" value="${p[s].pick || ''}"></div></div>`).join('')}</div>
+  <div class="note">I movimenti già registrati mantengono il prezzo di quando sono stati inseriti.</div>
+  ${l.id ? `<div class="row"><button class="btn dg" data-act="dellaundry">${ic('trash')} Elimina lavanderia</button></div>` : ''}</div><div class="bbar"><button class="btn" data-act="savelaundry">Salva</button></div>`; };
+async function makeLaundryPdf() {
+  const l = lOf(S.lid), ms = lFiltered().slice().reverse(), base = await pdfBase({}), items = [], st = lStats(l.uid);
+  const tot = ms.reduce((a, m) => { a.iL += m.type === 'in' ? m.L || 0 : 0; a.iS += m.type === 'in' ? m.S || 0 : 0; a.oL += m.type === 'out' ? m.L || 0 : 0; a.oS += m.type === 'out' ? m.S || 0 : 0; return a; }, { iL: 0, iS: 0, oL: 0, oS: 0 });
+  items.push({ k: 'title', t: 'Movimenti dei kit', h: TT_, need: TT_ + TH_ + 84 }, { k: 'thead', c: 'l', h: TH_ });
+  if (ms.length) ms.forEach((m, i) => items.push({ k: 'lrow', r: m, i, h: 88 })); else items.push({ k: 'none', t: 'Nessun movimento nel periodo', h: 70 });
+  items.push({ k: 'tot', t: [['Puliti (G + P)', tot.iL + ' + ' + tot.iS], ['Sporchi (G + P)', tot.oL + ' + ' + tot.oS]], h: 84 });
+  const pl = S.lp === 'all' ? 'Tutto il periodo' : S.lp === 'custom' ? `${fmtD((S.lf || {}).from || '')} – ${fmtD((S.lf || {}).to || '')}` : { month: 'Questo mese', lastmonth: 'Mese scorso' }[S.lp] || '';
+  return renderFlowPdf({ ...base, items, title: 'Report kit lavanderia', right: pl, contRight: `${l.name} • ${pl}`, startY: 685, drawTop: x => {
+    infoCard(x, M, 385, PW - 2 * M, 110, 'Lavanderia', l.name, false);
+    const cw = (PW - 2 * M - 40) / 3; infoCard(x, M, 515, cw, 124, 'Puliti consegnati', `${tot.iL} G + ${tot.iS} P`, false); infoCard(x, M + cw + 20, 515, cw, 124, 'Sporchi ritirati', `${tot.oL} G + ${tot.oS} P`, false); infoCard(x, M + 2 * (cw + 20), 515, cw, 124, 'Ancora da restituire', `${nf(st.outL - st.inL)} G + ${nf(st.outS - st.inS)} P`, false);
+  } });
+}
+async function openLaundryPdf() {
+  $('#modal').innerHTML = `<div class="modal"><div class="load"><div class="spin"></div>Preparazione del report...</div></div>`; history.pushState({ v: 'modal' }, '');
+  try { const { jpegs, pdf } = await makeLaundryPdf(), urls = jpegs.map(p => URL.createObjectURL(p.blob)); S.mUrls = urls; const nm = safeName((lOf(S.lid) || {}).name || 'lavanderia'); S.pdf = { blob: pdf, name: `Kit-${nm}-${todayStr()}.pdf`, alt: `Kit-${nm.replace(/[^A-Za-z0-9]+/g, '') || 'x'}.pdf` }; pdfModal(urls, 'Anteprima report'); }
+  catch (e) { console.error(e); closeModal(); toast('Problema nella creazione del PDF, riprova'); }
+}
+/* disegno righe PDF per agenda operatore e lavanderia (chiamato da drawFlowItem) */
+function drawExtraRow(x, it, links, rects, Y, zebra) {
+  const W = PW - 2 * M;
+  if (it.k === 'arow') {
+    rr(x, M, Y + 4, W, it.h - 14, 18); x.fillStyle = '#fff'; x.fill(); x.lineWidth = 2; x.strokeStyle = C.bd; x.stroke();
+    let yy = Y + 44; it.lines.forEach(l => { T(x, l.t, M + 30, yy, l.size, l.wt, l.col); yy += l.gap; });
+    it.pills.forEach((p, i) => { const px = M + W - 30 - 220, py = Y + 28 + i * (LINKH + 16); drawPill(x, px, py, 220, p.label, i === 0); if (links && p.url) rects.push({ X: px, Y: py, w: 220, h: LINKH, url: p.url }); });
+    return true;
+  }
+  if (it.k === 'lrow') {
+    zebra(88); const m = it.r, cy = Y + 38;
+    T(x, fmtD(m.date), M + 24, cy, 25, '700', C.p); if (m.time) T(x, m.time, M + 24, cy + 30, 21, '400', C.mu);
+    const pl = m.place || '—'; T(x, pl, M + 230, cy, fit(x, pl, 330, 25, '600'), '600', C.ink);
+    T(x, LTYPE[m.type], M + 590, cy, 24, '600', m.type === 'in' ? C.p : C.mu);
+    T(x, String(m.L || 0), M + W - 170, cy, 30, '800', C.p, 'right'); T(x, String(m.S || 0), M + W - 24, cy, 30, '800', C.p, 'right');
+    return true;
+  }
+  return false;
+}
+
+/* ====== Hook: click / input / change ====== */
+const aptRerender = () => { const y = scrollY; render(); scrollTo(0, y); };
+const cloneApt = a => ({ ...a, exp: (a.exp || []).map(e => ({ ...e })), doors: (a.doors || []).map(e => ({ ...e })), cons: (a.cons || []).map(e => ({ ...e })) });
+const aptDefInc = a => { a.inc = ATYPES[a.type][1]; };
+const aptRecalc = () => { const a = S.ad; if (!a.pm) a.price = aptAuto(a) || a.price || 0; };
+const lmLimit = (m, k) => { m[k] = Math.max(0, Math.round(m[k] || 0)); };
+async function aptClick(a, d) {
+  const A = S.ad;
+  switch (a) {
+    case 'newapt': go('aptform', { ad: newApt() }); return true;
+    case 'apt': { const x = S.apts.find(z => z.id === +d.id); if (x) go('aptform', { ad: cloneApt(x) }); return true; }
+    case 'atype': A.type = d.v; aptDefInc(A); aptRecalc(); aptRerender(); return true;
+    case 'abed': A[d.k] = Math.max(0, (A[d.k] || 0) + +d.d); aptRecalc(); aptRerender(); return true;
+    case 'aptauto': A.pm = false; aptRecalc(); aptRerender(); return true;
+    case 'aexadd': A.exp.push({ label: '', amount: 0 }); aptRerender(); return true;
+    case 'aexrm': A.exp.splice(+d.i, 1); aptRerender(); return true;
+    case 'adooradd': A.doors.push({ label: '', code: '' }); aptRerender(); return true;
+    case 'adoorrm': A.doors.splice(+d.i, 1); aptRerender(); return true;
+    case 'acq': { const c = A.cons[+d.i]; c.qty = Math.max(0, (c.qty || 0) + +d.d); aptRerender(); return true; }
+    case 'acrm': A.cons.splice(+d.i, 1); aptRerender(); return true;
+    case 'avrm': A.video = null; A.videoName = ''; A.videoUrl = ''; aptRerender(); return true;
+    case 'saveapt': await saveApt(); return true;
+    case 'delapt': if (confirm('Eliminare questo appartamento? I lavori già creati restano.')) { await delRec('apts', A.id); await load(); toast('Eliminato'); goBack(); } return true;
+    case 'aptjob': go('aptpick', { ap: { date: todayStr(), sel: { [A.uid]: { on: true } } } }); return true;
+    case 'aptpickday': go('aptpick', { ap: { date: d.d || todayStr(), sel: {} } }); return true;
+    case 'apick': { const s = S.ap.sel[d.u] = S.ap.sel[d.u] || {}; s.on = !s.on; if (s.on && !s.wid) { const ap = S.apts.find(z => z.uid === d.u); const last = S.jobs.find(j => j.apt && j.apt.uid === d.u && (j.crew || [])[0]); if (last) s.wid = last.crew[0].wid; } aptRerender(); return true; }
+    case 'apcreate': await aptCreateJobs(); return true;
+    case 'goapts': go('apts', { sq: '' }); return true;
+    case 'goamats': go('amats', { amd: S.amats.map(m => ({ ...m })) }); return true;
+    case 'amadd': S.amd.push({ name: '', unit: 'pz', cost: 0 }); aptRerender(); return true;
+    case 'amrm': S.amd.splice(+d.i, 1); aptRerender(); return true;
+    case 'ambase': AMAT_BASE.forEach(([n, u, q]) => S.amd.push({ name: n, unit: u, cost: 0, def: q })); aptRerender(); return true;
+    case 'saveamats': await saveAmats(); return true;
+    /* scheda lavoro */
+    case 'jk': await aptJobEdit(r => { r.apt.kits[d.k] = Math.max(0, (r.apt.kits[d.k] || 0) + +d.d); }); return true;
+    case 'jc': await aptJobEdit(r => { const c = r.apt.cons[+d.i]; c.qty = Math.max(0, (c.qty || 0) + +d.d); }); return true;
+    case 'jcrm': await aptJobEdit(r => { r.apt.cons.splice(+d.i, 1); }); return true;
+    case 'jxrm': await aptJobEdit(r => { r.apt.exp.splice(+d.i, 1); }); return true;
+    /* agenda operatore */
+    case 'gowag': go('wag', { wa: { wid: '', from: todayStr(), to: addDays(todayStr(), 6), pay: true } }); return true;
+    case 'wagw': go('wag', { wa: { wid: S.wid, from: todayStr(), to: addDays(todayStr(), 6), pay: true } }); return true;
+    case 'wagp': { const [f, t] = wagPreset(d.k); S.wa.from = f; S.wa.to = t; aptRerender(); return true; }
+    case 'wagpay': S.wa.pay = !S.wa.pay; aptRerender(); return true;
+    case 'wagpdf': await openWagPdf(); return true;
+    /* lavanderia */
+    case 'golaundry': go('laundry', { lp: 'all', lf: { from: '', to: '' }, lpl: '' }); return true;
+    case 'lsel': S.lid = d.u; S.lpl = ''; aptRerender(); return true;
+    case 'newlaundry': go('lform', { ld: { name: '', phone: '', prices: { L: { deliv: 0, pick: 0 }, S: { deliv: 0, pick: 0 } } } }); return true;
+    case 'editlaundry': { const l = lOf(S.lid); go('lform', { ld: JSON.parse(JSON.stringify(l)) }); return true; }
+    case 'savelaundry': { const l = S.ld; l.name = (l.name || '').trim(); if (!l.name) { toast('Scrivi il nome della lavanderia'); return true; } if (!l.uid) l.uid = uid(); const id = await putRec('laundries', l); S.lid = l.uid; await load(); toast('Salvato ✓'); goBack(); return true; }
+    case 'dellaundry': if (confirm('Eliminare questa lavanderia con tutti i suoi movimenti e pagamenti?')) { const u = S.ld.uid; for (const m of S.lmoves.filter(x => x.lid === u)) await delRec('lmoves', m.id); for (const p of S.lpays.filter(x => x.lid === u)) await delRec('lpays', p.id); await delRec('laundries', S.ld.id); S.lid = ''; await load(); goBack(); } return true;
+    case 'newmove': { const m = newMove(); m.type = d.t; m.by = d.t === 'in' ? 'laundry' : 'me'; if (m.type === 'in') moveAutoPrice(m); go('lmove', { lmd: m }); return true; }
+    case 'editmove': { const m = S.lmoves.find(x => x.id === +d.id); if (m) go('lmove', { lmd: { ...m } }); return true; }
+    case 'lmtype': { const m = S.lmd; m.type = d.v; if (m.type === 'in') moveAutoPrice(m); aptRerender(); return true; }
+    case 'lmby': { const m = S.lmd; m.by = d.v; if (m.type === 'in') moveAutoPrice(m); aptRerender(); return true; }
+    case 'lmq': { const m = S.lmd; m[d.k] = Math.max(0, (m[d.k] || 0) + +d.d); aptRerender(); return true; }
+    case 'savemove': { const m = S.lmd; if (!(m.L > 0 || m.S > 0)) { toast('Inserisci almeno un kit'); return true; } if (!m.uid) m.uid = uid(); if (m.type === 'out') { m.pl = 0; m.ps = 0; } await putRec('lmoves', m); await load(); toast('Salvato ✓'); goBack(); return true; }
+    case 'dellmove': if (confirm('Eliminare questo movimento?')) { await delRec('lmoves', S.lmd.id); await load(); goBack(); } return true;
+    case 'newlpay': go('lpay', { lpd: { lid: S.lid, date: todayStr(), amount: 0, note: '' } }); return true;
+    case 'editlpay': { const p = S.lpays.find(x => x.id === +d.id); if (p) go('lpay', { lpd: { ...p } }); return true; }
+    case 'savelpay': { const p = S.lpd; if (!(p.amount > 0)) { toast('Inserisci l’importo'); return true; } if (!p.uid) p.uid = uid(); await putRec('lpays', p); await load(); toast('Salvato ✓'); goBack(); return true; }
+    case 'dellpay': if (confirm('Eliminare questo pagamento?')) { await delRec('lpays', S.lpd.id); await load(); goBack(); } return true;
+    case 'lper': S.lp = d.k; S.lf = { from: '', to: '' }; aptRerender(); return true;
+    case 'lpdf': await openLaundryPdf(); return true;
+  }
+  return false;
+}
+function aptInput(el) {
+  const ds = el.dataset;
+  if (ds.a !== undefined && S.ad) {
+    const k = ds.a, A = S.ad, num_ = ['bd', 'bs', 'inc', 'price', 'pay', 'hours'].includes(k);
+    A[k] = num_ ? (parseFloat(el.value) || 0) : el.value;
+    if (k === 'price') A.pm = true;
+    if (k === 'client' || k === 'bd' || k === 'bs' || k === 'inc') { A.pm = k === 'price' ? true : A.pm; aptRecalc(); }
+    if (['client', 'bd', 'bs', 'inc', 'price', 'pay', 'hours'].includes(k)) aptRefresh();
+    return true;
+  }
+  if (ds.ax !== undefined && S.ad) { const [i, k] = ds.ax.split(':'); S.ad.exp[+i][k] = k === 'amount' ? (parseFloat(el.value) || 0) : el.value; const s = $('#a-sum'); if (s) s.innerHTML = aptSumHtml(S.ad); return true; }
+  if (ds.ad !== undefined && S.ad) { const [i, k] = ds.ad.split(':'); S.ad.doors[+i][k] = el.value; return true; }
+  if (ds.am !== undefined && S.amd) { const [i, k] = ds.am.split(':'); S.amd[+i][k] = k === 'cost' || k === 'def' ? (parseFloat(el.value) || 0) : el.value; return true; }
+  if (ds.ap !== undefined && S.ap) { S.ap[ds.ap] = el.value; return true; }
+  if (ds.apt !== undefined && S.ap) { (S.ap.sel[ds.apt] = S.ap.sel[ds.apt] || {}).time = el.value; return true; }
+  if (ds.apw !== undefined && S.ap) { (S.ap.sel[ds.apw] = S.ap.sel[ds.apw] || {}).wid = el.value; return true; }
+  if (ds.aq !== undefined) { S.sq = el.value; const l = $('#alist'); if (l) { const q = lc(S.sq), arr = S.apts.filter(a => !q || lc(a.name + ' ' + a.address + ' ' + a.client).includes(q)), cos = [...new Set(arr.map(a => a.client || '—'))].sort(); l.innerHTML = cos.map(c => `<div class="mcat">${esc(c)}</div>${arr.filter(a => (a.client || '—') === c).map(aptRow).join('')}`).join(''); } return true; }
+  if (ds.wa !== undefined && S.wa) { S.wa[ds.wa] = el.value; return true; }
+  if (ds.lm !== undefined && S.lmd) { const k = ds.lm, m = S.lmd; m[k] = ['L', 'S', 'pl', 'ps'].includes(k) ? (parseFloat(el.value) || 0) : el.value; const t = $('#lm-tot'); if (t) t.innerHTML = 'Importo: <b>' + eur(lMoveAmt(m)) + '</b>'; return true; }
+  if (ds.lp !== undefined && S.ld) { const [s, k] = ds.lp.split(':'); S.ld.prices[s][k] = parseFloat(el.value) || 0; return true; }
+  if (ds.lf !== undefined) { S.lf = S.lf || {}; S.lf[ds.lf] = el.value; S.lp = 'custom'; aptRerender(); return true; }
+  if (ds.lpl !== undefined) { S.lpl = el.value; aptRerender(); return true; }
+  if (ds.kitl !== undefined) { const c = getCfg(); c.kitLaundry = el.value; setCfg(c); return true; }
+  if (ds.kitm !== undefined) { const c = getCfg(); c.kitMode = el.value; setCfg(c); return true; }
+  if (ds.cap !== undefined && S.cd) { const k = ds.cap; S.cd.aprice = S.cd.aprice || {}; S.cd.aprice[k] = parseFloat(el.value) || 0; return true; }
+  return false;
+}
+async function aptChange(el) {
+  const ds = el.dataset;
+  if (ds.acadd !== undefined) { if (el.value) { S.ad.cons.push({ mid: el.value, qty: (amatOf(el.value) || {}).def || 1 }); aptRerender(); } return true; }
+  if (ds.avideo !== undefined && el.files[0]) { const f = el.files[0]; el.value = ''; S.ad.video = f; S.ad.videoName = f.name; S.ad.videoUrl = ''; aptRerender(); return true; }
+  if (ds.jcadd !== undefined) { const m = amatOf(el.value); if (m) await aptJobEdit(r => { r.apt.cons.push({ mid: m.uid, name: m.name, unit: m.unit || 'pz', qty: 1, cost: m.cost || 0 }); }); return true; }
+  if (ds.jwid !== undefined) { const wid = +el.value || ''; await aptJobEdit(r => { const pay = r.crew[0] ? r.crew[0].rate : (r.apt.pay || 0); r.crew = wid ? [{ wid, hours: 1, rate: pay, ht: false, fix: true }] : []; }); return true; }
+  if (ds.jpay !== undefined) { const v = Math.max(0, num(el.value)); await aptJobEdit(r => { if (r.crew[0]) r.crew[0].rate = v; }); return true; }
+  return false;
+}
+
 
 /* ====== Avvio ====== */
 (async function init() {
