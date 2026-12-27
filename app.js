@@ -13,6 +13,7 @@ const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 const todayStr = () => iso(new Date());
 const fmtDate = s => { try { return new Date(s + 'T00:00:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }); } catch { return s; } };
 const fmtD = s => s ? s.split('-').reverse().join('/') : '';
+const mapUrlPdf = a => 'https://maps.google.com/?q=' + encodeURIComponent(a).replace(/%20/g, '+');
 const mapUrl = a => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a);
 const telHref = p => 'tel:' + String(p).replace(/[^\d+]/g, '');
 const mapLink = (a, t) => a ? `<a class="alink" data-act="link" href="${esc(mapUrl(a))}" target="_blank" rel="noopener">📍 ${esc(t || a)}</a>` : '';
@@ -2324,7 +2325,7 @@ async function makeWagPdf() {
     const a = j.apt ? S.apts.find(x => x.uid === j.apt.uid) : null, tw = PW - 2 * M - 300, L = [], gx = 'x';
     const title = (j.time ? j.time + (j.timeEnd ? '–' + j.timeEnd : '') + '  •  ' : '') + (j.apt ? j.apt.name : j.service);
     wrap(mx, title, tw, 30, '800').forEach((t, i) => L.push({ t, size: 30, wt: '800', col: C.p, gap: 40 }));
-    if (j.location) wrap(mx, j.location, tw, 25, '600').forEach(t => L.push({ t, size: 25, wt: '600', col: C.ink, gap: 34 }));
+    if (j.location) wrap(mx, j.location, tw, 25, '600').forEach(t => L.push({ t, size: 25, wt: '600', col: C.ink, gap: 34, url: mapUrlPdf(j.location) }));
     if (j.apt) { const k = j.apt.kits || {}, parts = []; if (k.L) parts.push(k.L + (k.L === 1 ? ' kit grande' : ' kit grandi')); if (k.S) parts.push(k.S + (k.S === 1 ? ' kit piccolo' : ' kit piccoli')); if (parts.length) L.push({ t: 'Kit: ' + parts.join(' + '), size: 25, wt: '700', col: C.ink, gap: 36 }); }
     else if (j.service) L.push({ t: j.service, size: 24, wt: '400', col: C.mu, gap: 34 });
     if (r.pay && (j.crew || []).length && (!r.wid || (j.crew.find(c => String(c.wid) === String(r.wid)) || {}).rate > 0)) { const c = r.wid ? j.crew.find(x => String(x.wid) === String(r.wid)) : j.crew[0]; if (c && c.rate > 0) L.push({ t: 'Compenso: ' + eur(c.fix ? c.rate : c.hours * c.rate), size: 25, wt: '700', col: C.p, gap: 36 }); }
@@ -2333,7 +2334,7 @@ async function makeWagPdf() {
       (a.doors || []).forEach(d => wrap(mx, `${d.label || 'Porta'}: ${d.code || ''}`, tw, 26, '800').forEach(t => L.push({ t, size: 26, wt: '800', col: C.pd, gap: 38 })));
       if (a.acc) wrap(mx, a.acc, tw, 23, '400').slice(0, 4).forEach(t => L.push({ t, size: 23, wt: '400', col: C.mu, gap: 31 }));
     }
-    const pills = []; if (j.location) pills.push({ label: 'Apri mappa', url: mapUrl(j.location) });
+    const pills = []; if (j.location) pills.push({ label: 'Apri mappa', url: mapUrlPdf(j.location) });
     if (a && a.videoUrl) pills.push({ label: 'Video di accesso', url: a.videoUrl });
     const hLines = 36 + L.reduce((s, l) => s + l.gap, 0) + 30, hPills = 30 + pills.length * (LINKH + 16) + 20;
     items.push({ k: 'arow', lines: L, pills, h: Math.max(hLines, hPills) + 14 });
@@ -2446,7 +2447,7 @@ function drawExtraRow(x, it, links, rects, Y, zebra) {
   const W = PW - 2 * M;
   if (it.k === 'arow') {
     rr(x, M, Y + 4, W, it.h - 14, 18); x.fillStyle = '#fff'; x.fill(); x.lineWidth = 2; x.strokeStyle = C.bd; x.stroke();
-    let yy = Y + 44; it.lines.forEach(l => { T(x, l.t, M + 30, yy, l.size, l.wt, l.col); yy += l.gap; });
+    let yy = Y + 44; it.lines.forEach(l => { T(x, l.t, M + 30, yy, l.size, l.wt, l.col); if (l.url && links) rects.push({ X: M + 30, Y: yy - l.gap / 2 - 4, w: W - 300, h: l.gap, url: l.url }); yy += l.gap; });
     it.pills.forEach((p, i) => { const px = M + W - 30 - 220, py = Y + 28 + i * (LINKH + 16); drawPill(x, px, py, 220, p.label, i === 0); if (links && p.url) rects.push({ X: px, Y: py, w: 220, h: LINKH, url: p.url }); });
     return true;
   }
@@ -2500,8 +2501,8 @@ async function aptClick(a, d) {
     case 'jcrm': await aptJobEdit(r => { r.apt.cons.splice(+d.i, 1); }); return true;
     case 'jxrm': await aptJobEdit(r => { r.apt.exp.splice(+d.i, 1); }); return true;
     /* agenda operatore */
-    case 'gowag': go('wag', { wa: { wid: '', from: todayStr(), to: addDays(todayStr(), 6), pay: true } }); return true;
-    case 'wagw': go('wag', { wa: { wid: S.wid, from: todayStr(), to: addDays(todayStr(), 6), pay: true } }); return true;
+    case 'gowag': go('wag', { wa: { wid: '', from: todayStr(), to: addDays(todayStr(), 6), pay: false } }); return true;
+    case 'wagw': go('wag', { wa: { wid: S.wid, from: todayStr(), to: addDays(todayStr(), 6), pay: false } }); return true;
     case 'wagp': { const [f, t] = wagPreset(d.k); S.wa.from = f; S.wa.to = t; aptRerender(); return true; }
     case 'wagpay': S.wa.pay = !S.wa.pay; aptRerender(); return true;
     case 'wagpdf': await openWagPdf(); return true;
