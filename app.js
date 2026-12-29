@@ -112,7 +112,7 @@ function normJob(j) {
   j.status = j.status || 'done'; j.expenses = j.expenses || []; j.received = j.received || 0; j.due = j.due || ''; j.siteUid = j.siteUid || ''; j.time = j.time || ''; j.timeEnd = j.timeEnd || ''; j.ownerName = j.ownerName || ''; j.ownerPhone = j.ownerPhone || ''; j.floor = j.floor || ''; j.msgShot = j.msgShot || null; j.sb = j.sb || []; j.sa = j.sa || [];
   if (j.bnb) j.bnb = Object.assign(newBnb(), j.bnb);
   else j.bnb = null;
-  j.apt = j.apt || null;
+  j.apt = j.apt || null; j.conf = !!j.conf;
   return j;
 }
 const photoCount = j => j.pairs.reduce((a, p) => a + (p.b ? 1 : 0) + (p.a ? 1 : 0), 0) + (j.sb || []).length + (j.sa || []).length;
@@ -294,6 +294,7 @@ VIEWS.home = () => {
     <div class="stat"><b>${anyRate ? eur(month.reduce((a, j) => a + revenue(j), 0)) : S.companies.length}</b><span>${anyRate ? 'Incasso del mese' : 'Aziende'}</span></div>
   </div>
   <div class="quick"><button data-act="goagenda">${ic('cal')}<b>Agenda</b><small>${weekCount()}</small></button><button data-act="goincassi">${ic('euro')}<b>Da incassare</b><small>${eur(S.jobs.reduce((a, j) => a + outstanding(j), 0))}</small></button></div>
+  ${todayBox()}${kitBanner()}${amatBanner()}
   ${matBanner()}
   ${backupDue() ? `<div class="warn">${ic('shield')}<div><b>Fai un backup</b><span>${lastBackup() ? 'Ultimo backup: ' + fmtD(iso(new Date(lastBackup()))) : 'Non hai ancora mai fatto un backup'}</span></div><button class="btn gold sm" data-act="backup">Backup</button></div>` : ''}
   <div class="fcard">
@@ -339,6 +340,7 @@ VIEWS.company = () => {
       <select class="in" data-o="cd" data-k="basis">${Object.entries(BASIS).map(([k, l]) => `<option value="${k}" ${c.basis === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label class="f">Note (facoltativo)</label><textarea class="in" data-o="cd" data-k="note" placeholder="Note libere">${esc(c.note)}</textarea>
     </div>
+    ${c.id ? `<button type="button" class="btn sec" data-act="prepco" data-c="${esc(c.oldName || c.name)}" style="margin-bottom:12px">${ic('send')} Estratto del mese scorso (PDF)</button>` : ''}
     <div class="card priv"><h2>Listino appartamenti <small>privato • per questa azienda</small></h2>
       <div class="meta">Prezzo base per tipo di appartamento (€) e prezzo di ogni letto in più.</div>
       <div class="two">${[['mono','Monolocale'],['bi','Bilocale'],['tri','Trilocale'],['quad','Quadrilocale'],['bed','Letto extra']].map(([k,l])=>`<div><label class="f">${l}</label><input class="in" type="number" inputmode="decimal" step="0.5" min="0" data-cap="${k}" value="${((c.aprice||{})[k])||''}"></div>`).join('')}</div></div>
@@ -593,6 +595,7 @@ VIEWS.detail = () => {
     </div></div>
     ${bnbDetailHtml(j)}
     ${aptJobHtml(j)}
+    ${aptLinkHtml(j)}${confHtml(j)}
     ${j.ownerName || j.ownerPhone || j.floor || j.msgShot ? `<div class="card priv"><h2>Contatto sul posto <small>privato • non nel PDF</small></h2>
       ${j.ownerName ? `<div class="li slim"><div><small>Referente</small><b>${esc(j.ownerName)}</b></div>${j.floor ? `<div class="amt"><small>Piano / interno</small><b>${esc(j.floor)}</b></div>` : ''}</div>` : j.floor ? `<div class="li slim"><div><small>Piano / interno</small><b>${esc(j.floor)}</b></div></div>` : ''}
       ${j.ownerPhone ? `<a class="btn gold addpair" data-act="link" href="${esc(telHref(j.ownerPhone))}" style="text-decoration:none;margin-top:10px">${esc(j.ownerPhone)} • Chiama</a>` : ''}
@@ -631,7 +634,7 @@ VIEWS.incassi = () => {
   const by = {}; os.forEach(j => (by[j.client] = by[j.client] || []).push(j));
   const groups = Object.keys(by).sort((a, b) => by[b].reduce((x, j) => x + outstanding(j), 0) - by[a].reduce((x, j) => x + outstanding(j), 0)).map(c => {
     const g = by[c].sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || a.date.localeCompare(b.date));
-    return `<div class="card"><div class="rowb"><b class="nm">${esc(c)}</b><span class="pill gold">${eur(g.reduce((a, j) => a + outstanding(j), 0))}</span></div>${g.map(j => outRow(j).replace('</div></div>', '</div></div>')).join('')}</div>`; }).join('');
+    return `<div class="card"><div class="rowb"><b class="nm">${esc(c)}</b><button class="chip" data-act="solcomp" data-c="${esc(c)}">Sollecito</button><span class="pill gold">${eur(g.reduce((a, j) => a + outstanding(j), 0))}</span></div>${g.map(j => outRow(j).replace('</div></div>', '</div></div>')).join('')}</div>`; }).join('');
   return topbar('Da incassare') + `<div class="wrap"><div class="minis q"><div><small>Totale da incassare</small><b>${eur(tot)}</b></div><div class="${late > 0 ? 'bad' : 'good'}"><small>Scaduto</small><b>${eur(late)}</b></div></div>
   <div class="hint" style="margin-top:12px">Qui vedi i lavori con un prezzo non ancora incassato. Aprendo un lavoro puoi segnarlo come pagato o registrare un acconto. Privato: non appare nei PDF.</div>
   ${groups || '<div class="empty"><b>Tutto incassato ✓</b>Non ci sono pagamenti in sospeso</div>'}</div>` + navHtml();
@@ -654,7 +657,7 @@ VIEWS.report = () => {
     <div class="card priv"><h2>${monthName(r.m)} <small>privato</small></h2>
     <div class="minis q"><div><small>Lavori</small><b>${js.length}</b></div><div><small>Ore di lavoro</small><b>${nf(sumHours(js))}</b></div><div><small>Fatturato</small><b>${eur(fat)}</b></div><div><small>Incassato</small><b>${eur(inc)}</b></div><div><small>Costo operatori</small><b>${eur(cost)}</b></div><div><small>Spese</small><b>${eur(ex)}</b></div><div class="${net >= 0 ? 'good' : 'bad'}" style="grid-column:1/-1"><small>Utile netto</small><b>${eur(net)}</b></div></div></div>
     ${rows ? `<div class="card"><h2>Per azienda</h2>${rows}</div>` : '<div class="empty"><b>Nessun dato</b>Non ci sono lavori nel periodo scelto</div>'}
-    <div class="note">I lavori pianificati (Nuovo / Concordato) non sono conteggiati. Utile netto = fatturato − costo operatori − spese.</div></div>` + navHtml();
+    ${aptRepHtml(js)}<div class="note">I lavori pianificati (Nuovo / Concordato) non sono conteggiati. Utile netto = fatturato − costo operatori − spese.</div></div>` + navHtml();
 };
 
 /* ====== RAPPORTO DEL PERIODO (PDF per l'azienda) ====== */
@@ -879,6 +882,7 @@ VIEWS.more = () => {
   return topbar('Altro', { noback: true }) + `<div class="wrap">
     <div class="card click" data-act="goagenda"><div class="rowb"><div><b class="nm">Agenda</b><div class="meta">Appuntamenti della settimana e Giro Sacchi</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="gosites"><div class="rowb"><div><b class="nm">Condomini e sedi</b><div class="meta">${S.sites.length} salvati • amministratore, accessi, sacchi</div></div>${ic('chev')}</div></div>
+    <div class="card click" data-act="pinset"><div class="rowb"><div><b class="nm">Blocco con codice</b><div class="meta">${getCfg().pinh ? 'Attivo • tocca per rimuovere' : 'Proteggi l’app con un codice di 4 cifre'}</div></div>${ic('shield')}</div></div>
     <div class="card click" data-act="goapts"><div class="rowb"><div><b class="nm">Appartamenti</b><div class="meta">${S.apts.length ? S.apts.length + ' registrati • ' : ''}prezzi, kit, codici e video di accesso</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="goamats"><div class="rowb"><div><b class="nm">Materiale appartamenti</b><div class="meta">Consumi per kit e prezzi</div></div>${ic('chev')}</div></div>
     <div class="card click" data-act="gowag"><div class="rowb"><div><b class="nm">Agenda operatore (PDF)</b><div class="meta">Indirizzi, codici e video per il periodo</div></div>${ic('chev')}</div></div>
@@ -1540,6 +1544,7 @@ async function setStatus(id, st) {
 async function syncEntries(job) {
   for (const en of (await raw('entries')).filter(x => x.jobId === job.id)) await delRec('entries', en.id);
   if (isPlanned(job)) return;
+  if (job.apt && !job.apt.ded) { for (const c of job.apt.cons || []) { const m = S.amats.find(x => x.uid === c.mid); if (m && (m.par > 0 || m.have > 0)) { const rec = await getRec('amats', m.id); if (rec) { rec.have = Math.max(0, (rec.have || 0) - (c.qty || 0)); await putRec('amats', rec); } } } job.apt.ded = true; await putRec('jobs', job); }
   for (const c of job.crew) await putRec('entries', { uid: uid(), wid: c.wid, date: job.date, hours: c.hours, rate: c.rate, fix: !!c.fix, place: job.apt ? [job.apt.name, job.location].filter(Boolean).join(' – ') : job.location, client: job.client, jobId: job.id, note: '' });
 }
 async function saveJob() {
@@ -1565,7 +1570,7 @@ async function saveJob() {
     service: d.service === 'Altro' ? ((d.serviceOther || '').trim() || 'Altro') : d.service, showHours: d.showHours !== false, workers: Math.round(d.workers), hours: d.hours, notes: (d.notes || '').trim(),
     rate: d.rate || 0, basis: jobBasis(d), crew,
     videos: (d.videos || []).filter(v => v.url).map(v => ({ id: v.id, name: v.name, size: v.size, url: v.url })), uploads: d.uploads || {},
-    pairs, sb, sa, bnb: d.service === BNB ? cleanBnb(d.bnb) : null, apt: d.apt || null, ownerName: (d.ownerName || '').trim(), ownerPhone: (d.ownerPhone || '').trim(), floor: (d.floor || '').trim(), timeEnd: d.timeEnd || '', msgShot: d.msgShot || null, thumb: first ? await makeThumb(first) : '', created: d.created || Date.now()
+    pairs, sb, sa, bnb: d.service === BNB ? cleanBnb(d.bnb) : null, apt: d.apt || null, conf: !!d.conf, ownerName: (d.ownerName || '').trim(), ownerPhone: (d.ownerPhone || '').trim(), floor: (d.floor || '').trim(), timeEnd: d.timeEnd || '', msgShot: d.msgShot || null, thumb: first ? await makeThumb(first) : '', created: d.created || Date.now()
   };
   const id = await putRec('jobs', job); job.id = d.id || id;
   await syncEntries(job);
@@ -1983,7 +1988,7 @@ async function makePdf(job, opts = {}) {
       }
     } else { const vi = q - 1 - pp - bp - ap; rects.push(...drawVideoPage(x, job, cfg, vids.slice(vi * VPP, (vi + 1) * VPP), vi * VPP, vthumbs.slice(vi * VPP, (vi + 1) * VPP))); }
     x.fillStyle = C.s; x.fillRect(M, PH - 100, PW - 2 * M, 3);
-    T(x, bizName(cfg) + (cfg.phone ? '  •  ' + cfg.phone : ''), M, PH - 58, 24, '600', C.mu);
+    { const last = pi === n - 1, ft = last ? 'Grazie per la fiducia. Cordiali saluti, ' + bizName(cfg) + (cfg.phone ? '  •  ' + cfg.phone : '') : bizName(cfg) + (cfg.phone ? '  •  ' + cfg.phone : ''); T(x, ft, M, PH - 58, fit(x, ft, PW - 2 * M - 230, 24, '600'), '600', C.mu); }
     T(x, `Pagina ${pi + 1} di ${n}`, PW - M, PH - 58, 24, '600', C.mu, 'right');
 
     const photos = [], items = [];
@@ -2169,7 +2174,7 @@ async function makePaymentPdf(w, pm, opts = {}) {
 
 /* ====== APPARTAMENTI (B&B per azienda), KIT, MATERIALE, AGENDA OPERATORI, LAVANDERIA ====== */
 const ATYPES = { mono: ['Monolocale', 1], bi: ['Bilocale', 1], tri: ['Trilocale', 2], quad: ['Quadrilocale', 2] };
-const newApt = () => ({ name: '', client: '', address: '', type: 'mono', bd: 1, bs: 0, inc: 1, price: 0, pm: false, pay: 0, hours: 2, exp: [], cons: S.amats.filter(m => m.def > 0).map(m => ({ mid: m.uid, qty: m.def })), gate: '', doors: [], acc: '', video: null, videoName: '', videoUrl: '' });
+const newApt = () => ({ name: '', client: '', address: '', type: 'mono', bd: 1, bs: 0, inc: 1, price: 0, pm: false, pay: 0, hours: 2, exp: [], cons: S.amats.filter(m => m.def > 0).map(m => ({ mid: m.uid, qty: m.def })), gate: '', doors: [], acc: '', memo: MEMO_DEF, video: null, videoName: '', videoUrl: '' });
 const aptBeds = a => (a.bd || 0) + (a.bs || 0);
 const aptAuto = a => { const p = (compOf(a.client) || {}).aprice || {}; const inc = a.inc == null ? ATYPES[a.type][1] : a.inc; return (p[a.type] || 0) + Math.max(0, aptBeds(a) - inc) * (p.bed || 0); };
 const kitUnit = sz => { const c = getCfg(), l = S.laundries.find(x => x.uid === c.kitLaundry) || S.laundries[0]; if (!l) return 0; const p = (l.prices || {})[sz] || {}; return (c.kitMode === 'pick' ? p.pick : p.deliv) || 0; };
@@ -2233,6 +2238,7 @@ VIEWS.aptform = () => {
     <label class="f" style="margin-top:0">Codice cancello / portone esterno</label><input class="in" data-a="gate" value="${esc(a.gate)}" placeholder="Es: 1234#">
     <label class="f">Porte e codici</label><div id="a-doors">${aptDoorsHtml(a)}</div>
     <label class="f">Indicazioni per arrivare</label><textarea class="in" data-a="acc" placeholder="Es: scala B, secondo piano, chiavi nella cassetta">${esc(a.acc)}</textarea>
+    <label class="f">Promemoria per l’operatore (un punto per riga)</label><textarea class="in" data-a="memo" style="min-height:120px">${esc(a.memo)}</textarea>
     <label class="f">Video per arrivare all’appartamento</label><div id="a-video">${aptVideoHtml(a)}</div>
   </div>
   ${a.id ? `<button class="btn sec" data-act="aptjob">${ic('plus')} Pianifica in agenda</button><div class="row"><button class="btn dg" data-act="delapt">${ic('trash')} Elimina appartamento</button></div>` : ''}
@@ -2248,9 +2254,10 @@ async function saveApt() {
 const AMAT_BASE = [['Carta igienica', 'rotoli', 2], ['Sapone', 'pz', 2], ['Shampoo', 'pz', 2], ['Capsule caffè', 'capsule', 4], ['Zucchero', 'bustine', 10]];
 VIEWS.amats = () => {
   const l = S.amd;
-  return topbar('Materiale appartamenti') + `<div class="wrap"><div class="hint">Elenco dei consumi che lasci negli appartamenti, con il <b>prezzo di ogni pezzo</b>. Poi in ogni appartamento scegli quanti ne servono per ogni kit.</div>
+  return topbar('Materiale appartamenti') + `<div class="wrap">${amatLow().length ? `<div class="note" style="margin:0 0 12px"><b>Da comprare:</b> ${amatLow().map(m => esc(m.name) + ' (' + nf(m.have || 0) + ')').join(', ')}</div>` : ''}<div class="hint">Elenco dei consumi che lasci negli appartamenti, con il <b>prezzo di ogni pezzo</b>. Poi in ogni appartamento scegli quanti ne servono per ogni kit.</div>
   <div id="amrows">${l.map((m, i) => `<div class="card"><div class="two" style="grid-template-columns:1fr 42px;align-items:end"><div><label class="f" style="margin-top:0">Nome</label><input class="in" data-am="${i}:name" value="${esc(m.name)}" placeholder="Es: Capsule caffè"></div><button type="button" class="icon-btn" data-act="amrm" data-i="${i}">${ic('trash')}</button></div>
-    <div class="two"><div><label class="f">Unità</label><input class="in" data-am="${i}:unit" value="${esc(m.unit || 'pz')}"></div><div><label class="f">Prezzo di 1 pezzo (€)</label><input class="in" type="number" inputmode="decimal" step="0.01" min="0" data-am="${i}:cost" value="${m.cost || ''}"></div></div><label class="f">Quantità standard per ogni kit</label><input class="in" type="number" inputmode="numeric" min="0" data-am="${i}:def" value="${m.def || ''}"></div>`).join('') || '<div class="empty"><b>Nessun materiale</b>Aggiungi i consumi o carica la lista di base.</div>'}</div>
+    <div class="two"><div><label class="f">Unità</label><input class="in" data-am="${i}:unit" value="${esc(m.unit || 'pz')}"></div><div><label class="f">Prezzo di 1 pezzo (€)</label><input class="in" type="number" inputmode="decimal" step="0.01" min="0" data-am="${i}:cost" value="${m.cost || ''}"></div></div><label class="f">Quantità standard per ogni kit</label><input class="in" type="number" inputmode="numeric" min="0" data-am="${i}:def" value="${m.def || ''}">
+    <div class="two"><div><label class="f">In magazzino ora</label><input class="in" type="number" inputmode="decimal" min="0" data-am="${i}:have" value="${m.have || ''}"></div><div><label class="f">Avvisami sotto</label><input class="in" type="number" inputmode="decimal" min="0" data-am="${i}:par" value="${m.par || ''}"></div></div></div>`).join('') || '<div class="empty"><b>Nessun materiale</b>Aggiungi i consumi o carica la lista di base.</div>'}</div>
   <button class="btn sec addpair" data-act="amadd">${ic('plus')} Aggiungi materiale</button>
   ${l.length ? '' : `<button class="btn sec" data-act="ambase" style="margin-top:8px">Carica lista di base (carta, sapone, shampoo, caffè, zucchero)</button>`}
   </div><div class="bbar"><button class="btn" data-act="saveamats">Salva</button></div>`;
@@ -2264,15 +2271,17 @@ async function saveAmats() {
 /* --- pianificazione appartamenti in agenda --- */
 VIEWS.aptpick = () => {
   const p = S.ap, cos = [...new Set(S.apts.map(a => a.client || '—'))].sort(), n = Object.values(p.sel).filter(x => x.on).length;
-  return topbar('Pianifica appartamenti') + `<div class="wrap"><div class="card"><label class="f" style="margin-top:0">Giorno</label><input class="in" type="date" data-ap="date" value="${esc(p.date)}"></div>
+  return topbar('Pianifica appartamenti') + `<div class="wrap"><div class="card"><label class="f" style="margin-top:0">Giorno</label><input class="in" type="date" data-ap="date" value="${esc(p.date)}">
+    <label class="f">Ripeti</label><div class="two"><select class="in" data-apr="every">${[[0, 'Non ripetere'], [1, 'Ogni giorno'], [2, 'Ogni 2 giorni'], [3, 'Ogni 3 giorni'], [7, 'Ogni settimana'], [14, 'Ogni 2 settimane']].map(([v, l]) => `<option value="${v}" ${(p.rep || {}).every === v ? 'selected' : ''}>${l}</option>`).join('')}</select><input class="in" type="number" inputmode="numeric" min="1" max="60" data-apr="count" value="${(p.rep || {}).count || 1}" placeholder="Volte"></div><div class="meta">“Volte” = quanti giorni in totale, incluso il primo.</div></div>
   <div id="aplist">${cos.map(c => `<div class="mcat">${esc(c)}</div>${S.apts.filter(a => (a.client || '—') === c).map(a => { const s = p.sel[a.uid] || {}; return `<div class="mrow" style="flex-wrap:wrap"><button class="mck ${s.on ? 'on' : ''}" data-act="apick" data-u="${a.uid}">✓</button><div class="mmain" data-act="apick" data-u="${a.uid}"><div><span class="mname">${esc(a.name)}</span><small>${esc(a.address || '')} • ${ATYPES[a.type][0]}</small></div></div>
       ${s.on ? `<div class="two" style="width:100%;margin-top:6px"><select class="in" data-apw="${a.uid}"><option value="">Operatore…</option>${S.workers.map(w => `<option value="${w.id}" ${String(s.wid) === String(w.id) ? 'selected' : ''}>${esc(w.name)}${isSelf(w.id) ? ' (io)' : ''}</option>`).join('')}</select><input class="in" type="time" data-apt="${a.uid}" value="${esc(s.time || '')}"></div>` : ''}</div>`; }).join('')}`).join('') || '<div class="empty"><b>Nessun appartamento</b>Registrali prima in “Appartamenti”.</div>'}</div>
-  </div><div class="bbar"><button class="btn" data-act="apcreate" ${n ? '' : 'disabled'}>${n ? 'Crea ' + n + (n === 1 ? ' lavoro' : ' lavori') : 'Scegli gli appartamenti'}</button></div>`;
+  </div><div class="bbar"><button class="btn" data-act="apcreate" ${n ? '' : 'disabled'}>${n ? 'Crea ' + n * (p.rep && p.rep.every > 0 ? Math.max(1, p.rep.count || 1) : 1) + ' lavori' : 'Scegli gli appartamenti'}</button></div>`;
 };
 async function aptCreateJobs() {
-  const p = S.ap; let n = 0, dup = 0;
-  for (const a of S.apts) { const s = p.sel[a.uid]; if (!s || !s.on) continue; if (S.jobs.some(j => j.date === p.date && j.apt && j.apt.uid === a.uid)) { dup++; continue; } await createAptJob(a, p.date, s.wid ? +s.wid : '', s.time || ''); n++; }
-  await load(); toast(n ? `Creati ${n} lavori in agenda ✓${dup ? ' (' + dup + ' già presenti)' : ''}` : 'Già presenti in agenda'); S.ag = weekStart(p.date); go('agenda', {}, 'replace');
+  const p = S.ap, rep = p.rep || { every: 0, count: 1 }, times = rep.every > 0 ? Math.max(1, Math.min(60, rep.count || 1)) : 1; let n = 0, dup = 0;
+  for (const a of S.apts) { const s = p.sel[a.uid]; if (!s || !s.on) continue;
+    for (let i = 0; i < times; i++) { const dt = addDays(p.date, i * (rep.every || 0)); if (S.jobs.some(j => j.date === dt && j.apt && j.apt.uid === a.uid)) { dup++; continue; } await createAptJob(a, dt, s.wid ? +s.wid : '', s.time || ''); n++; await load(); } }
+  toast(n ? `Creati ${n} lavori in agenda ✓${dup ? ' (' + dup + ' già presenti)' : ''}` : 'Già presenti in agenda'); S.ag = weekStart(p.date); go('agenda', {}, 'replace');
 }
 /* --- scheda appartamento dentro il lavoro (privato, modificabile) --- */
 function aptJobHtml(j) {
@@ -2307,7 +2316,7 @@ VIEWS.wag = () => {
     <div class="two"><div><label class="f">Dal giorno</label><input class="in" type="date" data-wa="from" value="${esc(r.from)}"></div><div><label class="f">Al giorno</label><input class="in" type="date" data-wa="to" value="${esc(r.to)}"></div></div></div>
   <div class="card"><div class="rowb"><div><b class="nm">Mostra il compenso</b><div class="meta">${r.pay ? 'Il compenso concordato appare per ogni lavoro' : 'Nascosto'}</div></div><button type="button" class="switch ${r.pay ? 'on' : ''}" data-act="wagpay" aria-label="Mostra il compenso"></button></div></div>
   <div class="minis q"><div><small>Interventi nel periodo</small><b>${js.length}</b></div><div><small>Con video</small><b>${js.filter(j => j.apt && (S.apts.find(a => a.uid === j.apt.uid) || {}).video).length}</b></div></div>
-  </div><div class="bbar"><button class="btn gold" data-act="wagpdf">${ic('send')} Crea PDF e invia</button></div>`;
+  </div><div class="bbar"><button class="btn gold" data-act="wagpdf">${ic('send')} Crea PDF e invia</button><button class="btn sec" style="width:auto;padding:15px 18px" data-act="wagtxt">Messaggio</button></div>`;
 };
 async function wagEnsureVideos(status) {
   const used = new Set(wagJobs().filter(j => j.apt).map(j => j.apt.uid)); let fail = 0;
@@ -2333,6 +2342,7 @@ async function makeWagPdf() {
       if (a.gate) L.push({ t: 'Cancello / portone: ' + a.gate, size: 26, wt: '800', col: C.pd, gap: 38 });
       (a.doors || []).forEach(d => wrap(mx, `${d.label || 'Porta'}: ${d.code || ''}`, tw, 26, '800').forEach(t => L.push({ t, size: 26, wt: '800', col: C.pd, gap: 38 })));
       if (a.acc) wrap(mx, a.acc, tw, 23, '400').slice(0, 4).forEach(t => L.push({ t, size: 23, wt: '400', col: C.mu, gap: 31 }));
+      { const ml = (a.memo || '').split('\n').map(z => z.trim()).filter(Boolean).slice(0, 8); if (ml.length) { L.push({ t: 'Da fare:', size: 23, wt: '800', col: C.p, gap: 36 }); ml.forEach(m => wrap(mx, '- ' + m, tw, 22, '400').forEach(t => L.push({ t, size: 22, wt: '400', col: C.ink, gap: 30 }))); } }
     }
     const pills = []; if (j.location) pills.push({ label: 'Apri mappa', url: mapUrlPdf(j.location) });
     if (a && a.videoUrl) pills.push({ label: 'Video di accesso', url: a.videoUrl });
@@ -2345,6 +2355,25 @@ async function makeWagPdf() {
     infoCard(x, M, 385, PW - 2 * M, 110, 'Operatore', who, false);
     const cw = (PW - 2 * M - 20) / 2; infoCard(x, M, 515, cw, 124, 'Periodo', per, false); infoCard(x, M + cw + 20, 515, cw, 124, 'Interventi', String(js.length), false);
   } });
+}
+function wagText() {
+  const r = S.wa, js = wagJobs(), w = r.wid ? workerOf(+r.wid) : null; let t = `*Programma di lavoro*${w ? ' - ' + w.name : ''}\n${fmtD(r.from)} - ${fmtD(r.to)}\n`, cur = '';
+  for (const j of js) {
+    if (j.date !== cur) { cur = j.date; t += `\n📅 *${DAYS_L[new Date(cur + 'T00:00:00').getDay()]} ${fmtD(cur)}*\n`; }
+    const a = j.apt ? S.apts.find(x => x.uid === j.apt.uid) : null, k = (j.apt || {}).kits || {};
+    t += `\n🏠 ${j.time ? j.time + ' - ' : ''}*${j.apt ? j.apt.name : j.service}*\n`;
+    if (j.location) t += `📍 ${j.location}\n${mapUrlPdf(j.location)}\n`;
+    if (kitN(k)) t += `🧺 Kit: ${[k.L ? k.L + ' grandi' : '', k.S ? k.S + ' piccoli' : ''].filter(Boolean).join(' + ')}\n`;
+    if (a) { if (a.gate) t += `🔑 Cancello/portone: ${a.gate}\n`; (a.doors || []).forEach(d => t += `🔑 ${d.label || 'Porta'}: ${d.code}\n`); if (a.acc) t += `ℹ️ ${a.acc}\n`; if (a.memo) t += '📝 Da fare:\n' + a.memo.split('\n').map(z => z.trim()).filter(Boolean).map(z => '  - ' + z).join('\n') + '\n'; if (a.videoUrl) t += `🎥 Video: ${a.videoUrl}\n`; }
+    if (r.pay) { const c = r.wid ? (j.crew || []).find(x => String(x.wid) === String(r.wid)) : (j.crew || [])[0]; if (c && c.rate > 0) t += `💶 Compenso: ${eur(c.fix ? c.rate : c.hours * c.rate)}\n`; }
+  }
+  return t + '\n📸 Invia le foto prima/dopo su WhatsApp.\n✅ Rispondi OK per confermare.';
+}
+async function sendWagText() {
+  if (!wagJobs().length) return toast('Nessun intervento nel periodo scelto');
+  toast('Preparazione messaggio...'); await wagEnsureVideos(() => { }); const t = wagText();
+  if (navigator.share) { try { await navigator.share({ text: t }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
 }
 async function openWagPdf() {
   if (!wagJobs().length) return toast('Nessun intervento nel periodo scelto');
@@ -2447,7 +2476,8 @@ function drawExtraRow(x, it, links, rects, Y, zebra) {
   const W = PW - 2 * M;
   if (it.k === 'arow') {
     rr(x, M, Y + 4, W, it.h - 14, 18); x.fillStyle = '#fff'; x.fill(); x.lineWidth = 2; x.strokeStyle = C.bd; x.stroke();
-    let yy = Y + 44; it.lines.forEach(l => { T(x, l.t, M + 30, yy, l.size, l.wt, l.col); if (l.url && links) rects.push({ X: M + 30, Y: yy - l.gap / 2 - 4, w: W - 300, h: l.gap, url: l.url }); yy += l.gap; });
+    let yy = Y + 44; it.lines.forEach(l => { T(x, l.t, M + 30, yy, l.size, l.wt, l.col); if (l.url) { x.font = `${l.wt} ${l.size}px ${FONT}`; const tw_ = x.measureText(l.t).width; x.fillStyle = C.s; x.fillRect(M + 30, yy + l.size * 0.55, tw_, 3); }
+    if (l.url && links) rects.push({ X: M + 30, Y: yy - l.gap / 2 - 4, w: W - 300, h: l.gap, url: l.url }); yy += l.gap; });
     it.pills.forEach((p, i) => { const px = M + W - 30 - 220, py = Y + 28 + i * (LINKH + 16); drawPill(x, px, py, 220, p.label, i === 0); if (links && p.url) rects.push({ X: px, Y: py, w: 220, h: LINKH, url: p.url }); });
     return true;
   }
@@ -2501,11 +2531,17 @@ async function aptClick(a, d) {
     case 'jcrm': await aptJobEdit(r => { r.apt.cons.splice(+d.i, 1); }); return true;
     case 'jxrm': await aptJobEdit(r => { r.apt.exp.splice(+d.i, 1); }); return true;
     /* agenda operatore */
+    case 'jconf': await aptJobEdit(r => { r.conf = !r.conf; }); return true;
+    case 'gowagday': go('wag', { wa: { wid: '', from: todayStr(), to: addDays(todayStr(), 1), pay: false } }); return true;
+    case 'solcomp': await sendSollecito(d.c); return true;
+    case 'pinset': pinSet(); return true;
+    case 'prepco': { const [f, t] = presetRange('lastmonth'); go('prep', { pr: { co: d.c, from: f, to: t, price: false, iva: false } }); return true; }
     case 'gowag': go('wag', { wa: { wid: '', from: todayStr(), to: addDays(todayStr(), 6), pay: false } }); return true;
     case 'wagw': go('wag', { wa: { wid: S.wid, from: todayStr(), to: addDays(todayStr(), 6), pay: false } }); return true;
     case 'wagp': { const [f, t] = wagPreset(d.k); S.wa.from = f; S.wa.to = t; aptRerender(); return true; }
     case 'wagpay': S.wa.pay = !S.wa.pay; aptRerender(); return true;
     case 'wagpdf': await openWagPdf(); return true;
+    case 'wagtxt': await sendWagText(); return true;
     /* lavanderia */
     case 'golaundry': go('laundry', { lp: 'all', lf: { from: '', to: '' }, lpl: '' }); return true;
     case 'lsel': S.lid = d.u; S.lpl = ''; aptRerender(); return true;
@@ -2541,7 +2577,8 @@ function aptInput(el) {
   }
   if (ds.ax !== undefined && S.ad) { const [i, k] = ds.ax.split(':'); S.ad.exp[+i][k] = k === 'amount' ? (parseFloat(el.value) || 0) : el.value; const s = $('#a-sum'); if (s) s.innerHTML = aptSumHtml(S.ad); return true; }
   if (ds.ad !== undefined && S.ad) { const [i, k] = ds.ad.split(':'); S.ad.doors[+i][k] = el.value; return true; }
-  if (ds.am !== undefined && S.amd) { const [i, k] = ds.am.split(':'); S.amd[+i][k] = k === 'cost' || k === 'def' ? (parseFloat(el.value) || 0) : el.value; return true; }
+  if (ds.am !== undefined && S.amd) { const [i, k] = ds.am.split(':'); S.amd[+i][k] = k === 'cost' || k === 'def' || k === 'have' || k === 'par' ? (parseFloat(el.value) || 0) : el.value; return true; }
+  if (ds.apr !== undefined && S.ap) { S.ap.rep = S.ap.rep || { every: 0, count: 1 }; S.ap.rep[ds.apr] = parseInt(el.value) || 0; return true; }
   if (ds.ap !== undefined && S.ap) { S.ap[ds.ap] = el.value; return true; }
   if (ds.apt !== undefined && S.ap) { (S.ap.sel[ds.apt] = S.ap.sel[ds.apt] || {}).time = el.value; return true; }
   if (ds.apw !== undefined && S.ap) { (S.ap.sel[ds.apw] = S.ap.sel[ds.apw] || {}).wid = el.value; return true; }
@@ -2558,6 +2595,7 @@ function aptInput(el) {
 }
 async function aptChange(el) {
   const ds = el.dataset;
+  if (ds.linkapt !== undefined) { const a = S.apts.find(x => x.uid === el.value); if (a) await aptJobEdit(r => { const snap = aptSnapshot(a); r.apt = snap; r.service = BNB; r.bnb = r.bnb || cleanBnb(newBnb()); r.bnb.apt = r.bnb.apt || a.name; if (!(r.rate > 0)) { r.rate = a.price || 0; r.basis = 'flat'; } if (!r.location) r.location = a.address || ''; if ((r.crew || []).length === 1 && !r.crew[0].fix) { const c = r.crew[0]; r.crew = [{ wid: c.wid, hours: 1, rate: c.hours * c.rate, ht: false, fix: true }]; } }); return true; }
   if (ds.acadd !== undefined) { if (el.value) { S.ad.cons.push({ mid: el.value, qty: (amatOf(el.value) || {}).def || 1 }); aptRerender(); } return true; }
   if (ds.avideo !== undefined && el.files[0]) { const f = el.files[0]; el.value = ''; S.ad.video = f; S.ad.videoName = f.name; S.ad.videoUrl = ''; aptRerender(); return true; }
   if (ds.jcadd !== undefined) { const m = amatOf(el.value); if (m) await aptJobEdit(r => { r.apt.cons.push({ mid: m.uid, name: m.name, unit: m.unit || 'pz', qty: 1, cost: m.cost || 0 }); }); return true; }
@@ -2567,10 +2605,75 @@ async function aptChange(el) {
 }
 
 
+/* ====== VIP: oggi, conferme, ripetizioni, report per appartamento, consumi, solleciti, PIN ====== */
+const MEMO_DEF = 'Cambia lenzuola e asciugamani\nControlla bagno e cucina\nRifornisci i consumi\nFoto prima e dopo (inviale su WhatsApp)\nChiudi bene e lascia le chiavi';
+const warnBox = (icn, t, s, act, lbl) => `<div class="warn">${ic(icn)}<div><b>${t}</b><span>${s}</span></div><button class="btn gold sm" data-act="${act}">${lbl}</button></div>`;
+function todayBox() {
+  const t = todayStr(), t2 = addDays(t, 1), js = S.jobs.filter(j => (j.date === t || j.date === t2) && j.status !== 'paid').sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99'));
+  if (!js.length) return '';
+  const nw = js.filter(j => !(j.crew || []).length).length;
+  return `<div class="card"><h2>Oggi e domani</h2>${nw ? `<div class="note" style="margin:0 0 8px">⚠ ${nw} ${nw === 1 ? 'lavoro senza operatore' : 'lavori senza operatore'}</div>` : ''}
+  ${js.map(j => { const ws = (j.crew || []).map(c => { const w = workerOf(c.wid); return w ? w.name + (isSelf(c.wid) ? ' (io)' : '') : ''; }).filter(Boolean).join(', '), st = !(j.crew || []).length ? '⚠ senza operatore' : j.conf ? '✓ confermato' : isPlanned(j) ? 'in attesa di conferma' : '';
+    return `<div class="li slim click" data-act="open" data-id="${j.id}"><div><b>${j.date === t ? 'Oggi' : 'Domani'}${j.time ? ' ' + esc(j.time) : ''} • ${esc(j.apt ? j.apt.name : j.location || j.service)}</b><div class="meta">${esc(ws || '—')}${st ? ' • ' + st : ''}</div></div>${ic('chev')}</div>`; }).join('')}
+  <button class="btn gold" style="margin-top:10px" data-act="gowagday">${ic('send')} Invia il programma agli operatori</button></div>`;
+}
+function kitBanner() {
+  for (const l of S.laundries) { const s = lStats(l.uid), pL = s.outL - s.inL, pS = s.outS - s.inS;
+    if (pL < 0 || pS < 0) return warnBox('jobs', 'Conteggio kit da controllare', `${esc(l.name)}: hai registrato più kit puliti consegnati che sporchi ritirati`, 'golaundry', 'Apri');
+    if (pL > 0 || pS > 0) { const last = S.lmoves.filter(m => m.lid === l.uid && m.type === 'out').sort((a, b) => b.date.localeCompare(a.date))[0], dd = last ? Math.floor((Date.now() - new Date(last.date + 'T00:00:00')) / 864e5) : 0;
+      if (dd >= 3) return warnBox('jobs', `${pL} grandi + ${pS} piccoli ancora in lavanderia`, `${esc(l.name)}: da ${dd} giorni`, 'golaundry', 'Apri'); } }
+  return '';
+}
+const amatLow = () => S.amats.filter(m => m.par > 0 && (m.have || 0) <= m.par);
+const amatBanner = () => { const n = amatLow().length; return n ? warnBox('jobs', `${n} ${n === 1 ? 'consumo' : 'consumi'} in esaurimento`, amatLow().slice(0, 3).map(m => esc(m.name)).join(', '), 'goamats', 'Apri') : ''; };
+function aptLinkHtml(j) {
+  if (j.apt || !S.apts.length) return '';
+  const l = S.apts.slice().sort((a, b) => (b.client === j.client) - (a.client === j.client));
+  return `<div class="card priv"><h2>Collega a un appartamento <small>privato</small></h2><div class="meta" style="margin-bottom:8px">Prende prezzo, kit, consumi e codici dall’appartamento registrato.</div><select class="in" data-linkapt><option value="">— scegli —</option>${l.map(a => `<option value="${a.uid}">${esc(a.name)} (${esc(a.client)})</option>`).join('')}</select></div>`;
+}
+const confHtml = j => isPlanned(j) && (j.crew || []).length ? `<div class="card priv"><div class="rowb"><div><b class="nm">Conferma dell’operatore</b><div class="meta">${j.conf ? 'Confermato ✓' : 'Segna quando ti risponde OK'}</div></div><button type="button" class="chip ${j.conf ? 'on' : ''}" data-act="jconf">${j.conf ? '✓ Confermato' : 'Segna confermato'}</button></div></div>` : '';
+function aptRepHtml(js) {
+  const byA = {}; js.forEach(j => { const k = j.apt ? j.apt.name : (j.location || '—'); const g = byA[k] = byA[k] || { n: 0, f: 0, u: 0 }; g.n++; g.f += revenue(j); g.u += profit(j); });
+  const byW = {}; js.forEach(j => (j.crew || []).forEach(c => { const w = workerOf(c.wid), k = (w ? w.name : 'Eliminato') + (isSelf(c.wid) ? ' (tu)' : ''), g = byW[k] = byW[k] || { n: 0, p: 0 }; g.n++; g.p += isSelf(c.wid) ? 0 : c.hours * c.rate; }));
+  const ra = Object.keys(byA).sort((a, b) => byA[b].u - byA[a].u).map(k => `<div class="li slim"><div><b>${esc(k)}</b><div class="meta">${byA[k].n} ${byA[k].n === 1 ? 'volta' : 'volte'} • fatturato ${eur(byA[k].f)}</div></div><div class="amt"><b class="${byA[k].u < 0 ? 'bad' : 'paid'}">${eur(byA[k].u)}</b><small>utile</small></div></div>`).join('');
+  const rw = Object.keys(byW).sort((a, b) => byW[b].p - byW[a].p).map(k => `<div class="li slim"><div><b>${esc(k)}</b><div class="meta">${byW[k].n} ${byW[k].n === 1 ? 'lavoro' : 'lavori'}</div></div><div class="amt"><b>${eur(byW[k].p)}</b></div></div>`).join('');
+  return (ra ? `<div class="card priv"><h2>Per appartamento / luogo <small>utile</small></h2>${ra}</div>` : '') + (rw ? `<div class="card priv"><h2>Per operatore <small>compensi</small></h2>${rw}</div>` : '');
+}
+async function shareText(t) {
+  if (navigator.share) { try { await navigator.share({ text: t }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
+}
+async function sendSollecito(c) {
+  const js = S.jobs.filter(j => j.client === c && outstanding(j) > 0).sort((a, b) => a.date.localeCompare(b.date)), tot = js.reduce((a, j) => a + outstanding(j), 0), cf = getCfg();
+  if (!js.length) return toast('Niente da incassare');
+  await shareText(`Buongiorno,\nle ricordo i lavori ancora da saldare:\n\n${js.map(j => `• N. ${pad(j.no || j.id, 4)} - ${fmtD(j.date)} - ${j.location || j.service}: ${eur(outstanding(j))}${isOverdue(j) ? ' (scaduto)' : ''}`).join('\n')}\n\n*Totale: ${eur(tot)}*\n\nGrazie e cordiali saluti,\n${bizName(cf)}${cf.phone ? ' - ' + cf.phone : ''}`);
+}
+/* --- blocco con codice --- */
+const pinHash = p => { let h = 2166136261; for (const ch of 'tv' + p) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return String(h); };
+function showLock() {
+  const c = getCfg(); if (!c.pinh || $('#lock')) return;
+  const d = document.createElement('div'); d.id = 'lock'; d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#0F4C5C;color:#FBF7EF;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;font-family:inherit';
+  const key = k => `<button type="button" data-k="${k}" style="width:76px;height:76px;border-radius:50%;border:0;background:rgba(255,255,255,.12);color:#FBF7EF;font-size:28px;font-weight:700;margin:7px">${k}</button>`;
+  d.innerHTML = `<div style="font-size:24px;font-weight:800;margin-bottom:6px">${esc(bizName(c))}</div><div style="color:#C8A878;margin-bottom:22px">Inserisci il codice</div><div id="ldots" style="font-size:34px;letter-spacing:12px;height:44px"></div><div style="display:grid;grid-template-columns:repeat(3,auto);margin:10px 0">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(key).join('')}<span></span>${key(0)}<button type="button" data-k="del" style="width:76px;height:76px;border-radius:50%;border:0;background:transparent;color:#FBF7EF;font-size:26px;margin:7px">⌫</button></div><button type="button" data-k="forgot" style="background:none;border:0;color:#C8A878;font-size:15px;margin-top:8px">Codice dimenticato?</button>`;
+  document.body.appendChild(d); let v = ''; const dots = () => { $('#ldots').textContent = '●'.repeat(v.length) + '○'.repeat(4 - v.length); }; dots();
+  d.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k;
+    if (k === 'forgot') { const r = prompt('Scrivi il codice di recupero che hai ricevuto quando hai impostato il blocco:'); if (r && pinHash(r.trim()) === getCfg().pinr) { const cc = getCfg(); delete cc.pinh; delete cc.pinr; setCfg(cc); d.remove(); toast('Blocco rimosso'); } else if (r) toast('Codice di recupero errato'); return; }
+    if (k === 'del') v = v.slice(0, -1); else if (v.length < 4) v += k; dots();
+    if (v.length === 4) { if (pinHash(v) === getCfg().pinh) d.remove(); else { v = ''; d.firstChild.style.color = '#ff9b9b'; setTimeout(() => { dots(); d.firstChild.style.color = ''; }, 350); if (navigator.vibrate) navigator.vibrate(120); } } });
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) S._hid = Date.now(); else if (getCfg().pinh && S._hid && Date.now() - S._hid > 60000) showLock(); });
+function pinSet() {
+  const c = getCfg();
+  if (c.pinh) { const p = prompt('Per rimuovere il blocco scrivi il codice attuale:'); if (p === null) return; if (pinHash(p.trim()) !== c.pinh) return toast('Codice errato'); delete c.pinh; delete c.pinr; setCfg(c); toast('Blocco rimosso'); render(); return; }
+  const p = prompt('Scegli un codice di 4 cifre:'); if (p === null) return; if (!/^\d{4}$/.test(p.trim())) return toast('Servono 4 cifre');
+  const rec = String(Math.floor(10000000 + Math.random() * 89999999)); c.pinh = pinHash(p.trim()); c.pinr = pinHash(rec); setCfg(c);
+  alert('Blocco attivato.\n\nCODICE DI RECUPERO: ' + rec + '\n\nSalvalo in un posto sicuro (es. una nota): ti serve se dimentichi il codice.'); render();
+}
+
 /* ====== Avvio ====== */
 (async function init() {
   try { await load(); } catch (e) { console.error(e); showBoot('Impossibile aprire i dati: ' + ((e && e.message) || e) + '.<br>Chiudi tutte le schede dell’app e riprova.'); return; }
-  S.view = getCfg().name ? 'home' : 'settings'; S.tab = 'home';
+  S.view = getCfg().name ? 'home' : 'settings'; S.tab = 'home'; showLock();
   render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
   if (/[?&]shared=1/.test(location.search)) {
