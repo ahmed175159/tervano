@@ -683,14 +683,16 @@ VIEWS.prep = () => {
 };
 async function makePeriodPdf(js, r) {
   const base = await pdfBase({}), per = r.from || r.to ? `${r.from ? fmtD(r.from) : '…'} – ${r.to ? fmtD(r.to) : '…'}` : 'Tutto il periodo', items = [], hrs = js.filter(j => j.showHours !== false).reduce((a, j) => a + j.workers * j.hours, 0), who = r.co || 'Tutte le aziende';
-  items.push({ k: 'title', t: 'Lavori eseguiti', h: TT_, need: TT_ + TH_ + JR_ }, { k: 'thead', c: r.price ? 'jp' : 'j', h: TH_ });
-  if (js.length) js.forEach((j, i) => items.push({ k: 'jrow', r: j, i, pr: r.price, h: JR_ })); else items.push({ k: 'none', t: 'Nessun lavoro nel periodo', h: 70 });
-  items.push({ k: 'tot', t: [['Lavori', String(js.length)], ['Ore di lavoro', nf(hrs)]], h: 84 });
+  const am = js.length > 0 && js.every(j => j.service === BNB); if (am) r = { ...r, price: true };
+  items.push({ k: 'title', t: 'Lavori eseguiti', h: TT_, need: TT_ + TH_ + JR_ }, { k: 'thead', c: am ? 'ja' : r.price ? 'jp' : 'j', h: TH_ });
+  if (js.length) js.forEach((j, i) => items.push({ k: 'jrow', r: j, i, pr: r.price, am, h: JR_ })); else items.push({ k: 'none', t: 'Nessun lavoro nel periodo', h: 70 });
+  items.push({ k: 'tot', t: am ? [['Appartamenti', String(js.length)]] : [['Lavori', String(js.length)], ['Ore di lavoro', nf(hrs)]], h: 84 });
   if (r.price) { const v = vatCalc(js); items.push({ k: 'gap', h: 10 }, r.iva ? { k: 'sumbox', rows: [['Imponibile', eur(v.imp)], ['IVA 22%', eur(v.iva)], ['Totale', eur(v.tot), true]], h: 214 } : { k: 'sumbox', rows: [['Totale', eur(v.imp), true]], h: 84 }); }
   return renderFlowPdf({ ...base, items, title: 'Rapporto dei lavori', right: per, contRight: `${who} • ${per}`, startY: 685, drawTop: x => {
     infoCard(x, M, 385, PW - 2 * M, 110, 'Azienda', who, false);
     const cw = (PW - 2 * M - 40) / 3;
-    infoCard(x, M, 515, cw, 124, 'Periodo', per, false); infoCard(x, M + cw + 20, 515, cw, 124, 'Lavori', String(js.length), false); infoCard(x, M + 2 * (cw + 20), 515, cw, 124, 'Ore di lavoro', nf(hrs), false);
+    if (am) { const w2 = (PW - 2 * M - 20) / 2; infoCard(x, M, 515, w2, 124, 'Periodo', per, false); infoCard(x, M + w2 + 20, 515, w2, 124, 'Appartamenti', String(js.length), false); }
+    else { infoCard(x, M, 515, cw, 124, 'Periodo', per, false); infoCard(x, M + cw + 20, 515, cw, 124, 'Lavori', String(js.length), false); infoCard(x, M + 2 * (cw + 20), 515, cw, 124, 'Ore di lavoro', nf(hrs), false); }
   } });
 }
 async function openPeriodPdf() {
@@ -2037,7 +2039,8 @@ function drawFlowItem(x, it, links, rects) {
   if (it.k === 'title') { rr(x, M, Y + 16, 10, 40, 5); x.fillStyle = C.s; x.fill(); T(x, it.t, M + 32, Y + 36, 36, '700', C.p); }
   else if (it.k === 'thead') {
     rr(x, M, Y, W, TH_ - 6, 14); x.fillStyle = C.p; x.fill(); const hy = Y + 25;
-    if (it.c === 'j' || it.c === 'jp') { const pr = it.c === 'jp'; T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Indirizzo e servizio', M + 190, hy, 22, '700', C.b); T(x, 'Orario', M + (pr ? 600 : 700), hy, 22, '700', C.b); T(x, 'Ore', M + (pr ? 860 : W - 24), hy, 22, '700', C.b, 'right'); if (pr) T(x, 'Prezzo', M + W - 24, hy, 22, '700', C.b, 'right'); }
+    if (it.c === 'ja') { T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Appartamento e indirizzo', M + 190, hy, 22, '700', C.b); T(x, 'Prezzo', M + W - 24, hy, 22, '700', C.b, 'right'); }
+    else if (it.c === 'j' || it.c === 'jp') { const pr = it.c === 'jp'; T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Indirizzo e servizio', M + 190, hy, 22, '700', C.b); T(x, 'Orario', M + (pr ? 600 : 700), hy, 22, '700', C.b); T(x, 'Ore', M + (pr ? 860 : W - 24), hy, 22, '700', C.b, 'right'); if (pr) T(x, 'Prezzo', M + W - 24, hy, 22, '700', C.b, 'right'); }
     else if (it.c === 'l') { T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Luogo', M + 230, hy, 22, '700', C.b); T(x, 'Tipo', M + 590, hy, 22, '700', C.b); T(x, 'Grandi', M + W - 150, hy, 22, '700', C.b, 'right'); T(x, 'Piccoli', M + W - 24, hy, 22, '700', C.b, 'right'); }
     else if (it.c === 'm') { T(x, 'Prodotto', M + 148, hy, 22, '700', C.b); T(x, 'Link', M + 696, hy, 22, '700', C.b); T(x, 'Quantità', M + W - 24, hy, 22, '700', C.b, 'right'); }
     else if (it.c === 'p') { T(x, 'Data', M + 24, hy, 22, '700', C.b); T(x, 'Nota', M + 250, hy, 22, '700', C.b); T(x, 'Importo', M + 760, hy, 22, '700', C.b, 'right'); T(x, 'Ricevuta', M + W - 24, hy, 22, '700', C.b, 'right'); }
@@ -2070,6 +2073,11 @@ function drawFlowItem(x, it, links, rects) {
       if (links && pm.rurl) { const pw = 240, px = M + W - 24 - pw, py = Y + (PR_ - 6 - LINKH) / 2; drawPill(x, px, py, pw, 'Vedi ricevuta', true); rects.push({ X: px, Y: py, w: pw, h: LINKH, url: pm.rurl }); }
       else T(x, 'Allegata ✓', M + W - 24, cy, 24, '600', C.mu, 'right');
     } else T(x, '—', M + W - 24, cy, 24, '400', C.mu, 'right');
+  }
+  else if (it.k === 'jrow' && it.am) {
+    zebra(JR_); const j = it.r, cy = Y + 36, ad = j.location || '—', ty = j.apt ? (ATYPES[j.apt.type || (S.apts.find(z => z.uid === j.apt.uid) || {}).type] || [''])[0] : '', k = j.apt ? kitN(j.apt.kits || {}) : 0, sub = [ty || 'Appartamento', k ? k + ' kit' : ''].filter(Boolean).join(' • ');
+    T(x, fmtD(j.date), M + 24, cy, 25, '700', C.p); T(x, ad, M + 190, cy, fit(x, ad, 600, 25, '600'), '600', C.ink); T(x, sub, M + 190, cy + 34, 22, '600', C.mu);
+    T(x, revenue(j) > 0 ? eur(revenue(j)) : '—', M + W - 24, cy, 28, '700', C.p, 'right');
   }
   else if (it.k === 'jrow') {
     zebra(JR_); const j = it.r, pr = it.pr, hid = j.showHours === false, cy = Y + 36, aw = pr ? 380 : 470, ad = j.location || '—', rx = M + (pr ? 860 : W - 24);
@@ -2184,13 +2192,13 @@ const amatOf = u => S.amats.find(x => x.uid === u);
 function aptTemplateCost(a) { const n = Math.max(1, aptBeds(a)), kits = (a.bd || 0) * kitUnit('L') + (a.bs || 0) * kitUnit('S'), cons = (a.cons || []).reduce((s, c) => s + (c.qty || 0) * n * ((amatOf(c.mid) || {}).cost || 0), 0), exp = (a.exp || []).reduce((s, e) => s + (e.amount || 0), 0); return { kits, cons, exp }; }
 function aptSnapshot(a) {
   const kits = { L: a.bd || 0, S: a.bs || 0 }, n = Math.max(1, kits.L + kits.S);
-  return { uid: a.uid, name: a.name, kits, kc: { L: kitUnit('L'), S: kitUnit('S') }, pay: a.pay || 0, exp: (a.exp || []).map(e => ({ label: e.label, amount: e.amount || 0 })),
+  return { uid: a.uid, name: a.name, type: a.type, kits, kc: { L: kitUnit('L'), S: kitUnit('S') }, pay: a.pay || 0, exp: (a.exp || []).map(e => ({ label: e.label, amount: e.amount || 0 })),
     cons: (a.cons || []).map(c => { const m = amatOf(c.mid); return m ? { mid: m.uid, name: m.name, unit: m.unit || 'pz', qty: (c.qty || 0) * n, cost: m.cost || 0 } : null; }).filter(Boolean) };
 }
 async function createAptJob(a, date, wid, time) {
   if (!compOf(a.client)) await putRec('companies', { uid: uid(), name: a.client, rate: 0, basis: 'flat', note: '' }), await load();
   const no = Math.max(0, ...S.jobs.filter(x => lc(x.client) === lc(a.client)).map(x => x.no || 0)) + 1, snap = aptSnapshot(a);
-  const job = { no, uid: uid(), client: a.client, date, location: a.address || '', status: 'agreed', due: '', received: 0, time: time || '', timeEnd: '', siteUid: '', expenses: [], service: BNB, showHours: true, workers: 1, hours: a.hours > 0 ? a.hours : 2, notes: '', rate: a.price || 0, basis: 'flat',
+  const job = { no, uid: uid(), client: a.client, date, location: a.address || '', status: 'agreed', due: '', received: 0, time: time || '', timeEnd: '', siteUid: '', expenses: [], service: BNB, showHours: false, workers: 1, hours: a.hours > 0 ? a.hours : 2, notes: '', rate: a.price || 0, basis: 'flat',
     crew: wid ? [{ wid, hours: 1, rate: a.pay || 0, ht: false, fix: true }] : [], videos: [], uploads: {}, pairs: [], sb: [], sa: [], bnb: { ...cleanBnb(newBnb()), apt: a.name, beds: aptBeds(a) }, ownerName: '', ownerPhone: '', floor: '', msgShot: null, thumb: '', created: Date.now(), apt: snap };
   await putRec('jobs', job);
 }
@@ -2595,7 +2603,7 @@ function aptInput(el) {
 }
 async function aptChange(el) {
   const ds = el.dataset;
-  if (ds.linkapt !== undefined) { const a = S.apts.find(x => x.uid === el.value); if (a) await aptJobEdit(r => { const snap = aptSnapshot(a); r.apt = snap; r.service = BNB; r.bnb = r.bnb || cleanBnb(newBnb()); r.bnb.apt = r.bnb.apt || a.name; if (!(r.rate > 0)) { r.rate = a.price || 0; r.basis = 'flat'; } if (!r.location) r.location = a.address || ''; if ((r.crew || []).length === 1 && !r.crew[0].fix) { const c = r.crew[0]; r.crew = [{ wid: c.wid, hours: 1, rate: c.hours * c.rate, ht: false, fix: true }]; } }); return true; }
+  if (ds.linkapt !== undefined) { const a = S.apts.find(x => x.uid === el.value); if (a) await aptJobEdit(r => { const snap = aptSnapshot(a); r.apt = snap; r.service = BNB; r.showHours = false; r.bnb = r.bnb || cleanBnb(newBnb()); r.bnb.apt = r.bnb.apt || a.name; if (!(r.rate > 0)) { r.rate = a.price || 0; r.basis = 'flat'; } if (!r.location) r.location = a.address || ''; if ((r.crew || []).length === 1 && !r.crew[0].fix) { const c = r.crew[0]; r.crew = [{ wid: c.wid, hours: 1, rate: c.hours * c.rate, ht: false, fix: true }]; } }); return true; }
   if (ds.acadd !== undefined) { if (el.value) { S.ad.cons.push({ mid: el.value, qty: (amatOf(el.value) || {}).def || 1 }); aptRerender(); } return true; }
   if (ds.avideo !== undefined && el.files[0]) { const f = el.files[0]; el.value = ''; S.ad.video = f; S.ad.videoName = f.name; S.ad.videoUrl = ''; aptRerender(); return true; }
   if (ds.jcadd !== undefined) { const m = amatOf(el.value); if (m) await aptJobEdit(r => { r.apt.cons.push({ mid: m.uid, name: m.name, unit: m.unit || 'pz', qty: 1, cost: m.cost || 0 }); }); return true; }
