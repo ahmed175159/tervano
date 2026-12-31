@@ -258,6 +258,36 @@ img.mph{border-style:solid}
 .bq b{font-size:14px;color:var(--p);display:block}.bq small{font-size:11px;color:var(--mu)}.bq .step{width:138px;flex:none}.bq .step button{width:40px;height:40px}.bq .step input{font-size:18px}
 .bprog{height:8px;border-radius:99px;background:var(--bd);overflow:hidden;margin:12px 0 6px}.bprog i{display:block;height:100%;background:var(--p);border-radius:99px;transition:width .2s}
 .dline{margin:10px 0}.dline b{color:var(--p);font-size:14px;display:block}.dline small{display:block;color:var(--mu);font-size:12px;margin-bottom:4px}
+
+/* ---- VIP v17 ---- */
+.hero.vip{border-bottom:3px solid var(--s)}
+.dayh{display:flex;justify-content:space-between;align-items:baseline;margin:18px 4px 7px}
+.dayh b{color:var(--p);font-size:13px;text-transform:uppercase;letter-spacing:.8px}.dayh span{font-size:11px;color:var(--mu)}
+.daycard{background:#fff;border:1px solid var(--bd);border-radius:18px;overflow:hidden;box-shadow:0 4px 14px rgba(15,76,92,.06)}
+.jr{display:flex;align-items:center;gap:10px;padding:12px 12px 12px 14px;border-bottom:1px solid var(--b);position:relative;cursor:pointer}
+.jr:last-child{border-bottom:0}
+.jr:before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:4px;border-radius:0 4px 4px 0;background:var(--s)}
+.jr.s-done:before,.jr.s-paid:before{background:#3E8E6B}.jr.s-sent:before{background:#6C5BA7}.jr.s-progress:before{background:var(--pl)}.jr.s-late:before{background:var(--dg)}
+.jr.sub{background:var(--c);padding-left:28px}.jr.grp:before{background:var(--p)}
+.jr .jt{font-size:13px;font-weight:700;color:var(--p);width:40px;flex:none}
+.jm{flex:1;min-width:0}.jm b{display:block;font-size:15px;color:var(--pd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jm small{display:block;font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.jm small.nowk{color:var(--dg);font-weight:600}
+.ja{display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex:none}.ja b{font-size:14px;color:var(--p)}.ja .tag{font-size:10px;padding:2px 7px}.ja .more{font-size:11px;font-weight:700;color:var(--s)}
+.seg{display:grid;grid-template-columns:repeat(4,auto);gap:4px;background:var(--b);border-radius:14px;padding:4px;margin:12px 0 0}
+.seg button{border:0;background:none;border-radius:11px;padding:9px 4px;font-size:12px;font-weight:700;color:var(--mu);cursor:pointer}
+.seg button.on{background:var(--p);color:var(--b)}
+.jsum{font-size:13px;color:var(--mu);margin:12px 4px 0}
+.wrap.jobs .srow{display:flex;gap:8px}.wrap.jobs .srow .search{flex:1;min-width:0}.wrap.jobs .fadv{margin-top:10px}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.tiles button{background:#fff;border:1px solid var(--bd);border-radius:16px;padding:11px 2px;display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--p);font-size:11px;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(15,76,92,.06)}
+.tiles button svg{width:22px;height:22px}
+.alerts .warn{margin:0 0 8px;padding:9px 12px;border-radius:14px}.alerts .warn b{font-size:13px}.alerts .warn span{font-size:11px}
+.mi{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--b);cursor:pointer}.mi:last-child{border-bottom:0}
+.mi i{width:36px;height:36px;border-radius:11px;background:var(--b);color:var(--p);display:flex;align-items:center;justify-content:center;flex:none}.mi i svg{width:19px;height:19px}
+.mi div{flex:1;min-width:0}.mi b{display:block;font-size:15px;color:var(--pd)}.mi small{display:block;font-size:12px;color:var(--mu)}
+.mi>svg{width:16px;height:16px;color:var(--s);flex:none}
+.jr>svg{width:16px;height:16px;color:var(--s);flex:none}
+.psheet .pbox button svg{width:24px;height:24px;flex:none}
 </style>
 </head>
 <body>
@@ -270,6 +300,6 @@ addEventListener('unhandledrejection',function(e){__errs.push('Promise: '+((e.re
 async function repairApp(){try{var r=await navigator.serviceWorker.getRegistrations();for(var i=0;i<r.length;i++)await r[i].unregister();var k=await caches.keys();for(var j=0;j<k.length;j++)if(k[j]!=='cl-share')await caches.delete(k[j])}catch(e){}location.replace(location.pathname+'?r='+Date.now())}
 setTimeout(function(){var a=document.getElementById('app');if(a&&!a.innerHTML.trim()){a.innerHTML='<div style="padding:36px 22px;text-align:center;color:#0F4C5C;font-family:sans-serif"><b style="font-size:20px">Tervano Service</b><p style="line-height:1.6">L\u2019app non si \u00e8 avviata. I tuoi dati sono al sicuro.</p><button onclick="repairApp()" style="padding:13px 24px;border-radius:12px;border:0;background:#0F4C5C;color:#fff;font-size:16px">Ripara e riapri</button><p style="font-size:12px;color:#777;margin-top:22px;word-break:break-word">'+(__errs.join(" | ")||'nessun errore rilevato (app.js non caricato?)').replace(/</g,'&lt;')+'</p></div>'}},4000);
 </script>
-<script src="app.js?v=16"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>

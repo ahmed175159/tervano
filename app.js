@@ -193,7 +193,7 @@ const track = b => { const u = URL.createObjectURL(b); S.urls.push(u); return u;
 const puUrl = b => { const u = URL.createObjectURL(b); S.pu.push(u); return u; };
 
 /* ====== Navigazione ====== */
-const MAIN = ['home', 'companies', 'workers', 'more'];
+const MAIN = ['home', 'jobs', 'agenda', 'more'];
 function go(view, extra = {}, mode = 'push') {
   if (mode === 'push') { S.stack.push(S.view); history.pushState({ v: view }, ''); }
   else if (mode === 'replace') history.replaceState({ v: view }, '');
@@ -218,12 +218,8 @@ function render() {
   S.pu.forEach(u => URL.revokeObjectURL(u)); S.pu = [];
   $('#app').innerHTML = VIEWS[S.view]();
 }
-const navHtml = () => `<nav class="nav">
-  <button class="${S.tab === 'home' ? 'on' : ''}" data-act="tab" data-v="home">${ic('jobs')}<span>Lavori</span></button>
-  <button class="${S.tab === 'companies' ? 'on' : ''}" data-act="tab" data-v="companies">${ic('building')}<span>Aziende</span></button>
-  <button class="plus" data-act="new" aria-label="Nuovo lavoro">${ic('plus')}</button>
-  <button class="${S.tab === 'workers' ? 'on' : ''}" data-act="tab" data-v="workers">${ic('users')}<span>Operatori</span></button>
-  <button class="${S.tab === 'more' ? 'on' : ''}" data-act="tab" data-v="more">${ic('more')}<span>Altro</span></button></nav>`;
+const navHtml = () => { const b = (v, i, l) => `<button class="${S.tab === v ? 'on' : ''}" data-act="tab" data-v="${v}">${ic(i)}<span>${l}</span></button>`;
+  return `<nav class="nav">${b('home', 'home', 'Oggi')}${b('jobs', 'jobs', 'Lavori')}<button class="plus" data-act="plus" aria-label="Nuovo">${ic('plus')}</button>${b('agenda', 'cal', 'Agenda')}${b('more', 'more', 'Altro')}</nav>`; };
 const topbar = (title, o = {}) => `<div class="top">${o.noback ? '' : `<button class="icon-btn" data-act="back" aria-label="Indietro">${ic('back')}</button>`}<h1>${esc(title)}</h1>${o.action || ''}</div>`;
 
 /* ====== HOME: lavori + filtri ====== */
@@ -250,26 +246,36 @@ function companyChips() {
   return `<button class="chip ${S.f.company === 'all' ? 'on' : ''}" data-act="cfilter" data-v="all">Tutte le aziende</button>` +
     names.map(n => `<button class="chip ${S.f.company === n ? 'on' : ''}" data-act="cfilter" data-v="${esc(n)}">${esc(n)}<em>${cnt[n]}</em></button>`).join('');
 }
-function homeResults() {
-  const list = filtered(), rl = real(list), rev = rl.reduce((a, j) => a + revenue(j), 0), net = rl.reduce((a, j) => a + profit(j), 0), anyRate = S.jobs.some(j => j.rate > 0);
-  const sum = `<div class="sum ${anyRate ? 'four' : ''}">
-    <div><b>${rl.length}</b><span>Lavori</span></div>
-    <div><b>${nf(sumHours(rl))}</b><span>Ore di lavoro</span></div>
-    ${anyRate ? `<div><b>${eur(rev)}</b><span>Incasso</span></div><div><b>${eur(net)}</b><span>Netto</span></div>` : ''}</div>`;
-  let body;
-  if (!S.jobs.length) body = `<div class="empty"><b>Nessun lavoro registrato</b>Tocca il pulsante + per registrare il primo</div>`;
-  else if (!list.length) body = `<div class="empty"><b>Nessun lavoro trovato</b>Prova a cambiare i filtri<br><br><button class="chip on" data-act="resetf">Azzera filtri</button></div>`;
-  else body = list.map(j => { const r = revenue(j); return `
-    <div class="job ${isPlanned(j) ? 'plan' : ''}" data-act="open" data-id="${j.id}">
-      <div class="thumb" style="${j.thumb ? `background-image:url(${j.thumb})` : ''}">${j.thumb ? '' : ic('img')}</div>
-      <div style="flex:1;min-width:0">
-        <h3>${esc(j.client)}</h3>
-        <p>${esc(fmtDate(j.date))}${j.location ? ' • ' + esc(j.location) : ''}</p>
-        <div class="tags"><span class="tag gold">N. ${j.no || ''}</span>${stTag(j)}<span class="tag">${esc(j.service)}</span><span class="tag">${wTxt(j.workers)}</span><span class="tag">${hTxt(j.hours)}</span><span class="tag">${photoCount(j)} foto</span>${r > 0 ? `<span class="tag gold">${eur(r)}</span>` : ''}</div>
-      </div>
-    </div>`; }).join('');
-  return (S.jobs.length ? sum : '') + `<div style="margin-top:10px">${body}</div>`;
+const relDay = d => { const t = todayStr(), x = new Date(d + 'T00:00:00'); return d === t ? 'Oggi' : d === addDays(t, 1) ? 'Domani' : d === addDays(t, -1) ? 'Ieri' : `${DAYS_L[x.getDay()]} ${x.getDate()} ${MESI[x.getMonth()].toLowerCase()}${d.slice(0, 4) !== t.slice(0, 4) ? ' ' + d.slice(0, 4) : ''}`; };
+const jobRow = (j, sub) => { const r = revenue(j), title = j.apt ? j.apt.name : sub ? (j.location || j.service) : j.client, info = [j.time, j.apt ? j.client : '', sub && !j.apt ? j.service : j.location || j.service].filter(Boolean).join(' • ');
+  return `<div class="jr s-${isOverdue(j) ? 'late' : j.status}${sub ? ' sub' : ''}" data-act="open" data-id="${j.id}"><div class="jm"><b>${esc(title)}</b><small>${esc(info)}</small></div><div class="ja">${r > 0 ? `<b>${eur(r)}</b>` : ''}${stTag(j) || '<span class="tag">Finito</span>'}</div></div>`; };
+function dayCard(ds, js) {
+  const by = {}; js.forEach(j => { const k = j.service === BNB ? 'b|' + j.client : 'j|' + j.id; (by[k] = by[k] || []).push(j); });
+  const rows = Object.entries(by).map(([k, g]) => { if (g.length < 2) return g.map(j => jobRow(j)).join('');
+    const key = ds + k, open = (S.open || {})[key], tot = g.reduce((a, j) => a + revenue(j), 0), nd = g.filter(j => !isPlanned(j) && j.status !== 'progress').length;
+    return `<div class="jr grp" data-act="grp" data-k="${esc(key)}"><div class="jm"><b>${esc(g[0].client)}</b><small>${g.length} appartamenti${nd ? ' • ' + nd + ' finiti' : ''}</small></div><div class="ja">${tot > 0 ? `<b>${eur(tot)}</b>` : ''}<span class="more">${open ? 'Chiudi ▴' : 'Apri ▾'}</span></div></div>${open ? g.map(j => jobRow(j, true)).join('') : ''}`; }).join('');
+  return `<div class="day"><div class="dayh"><b>${relDay(ds)}</b><span>${js.length} ${js.length === 1 ? 'lavoro' : 'lavori'}</span></div><div class="daycard">${rows}</div></div>`;
 }
+const JTABS = { next: ['Da fare', j => isPlanned(j) || j.status === 'progress'], done: ['Finiti', j => !isPlanned(j) && j.status !== 'progress'], due: ['Da incassare', j => outstanding(j) > 0], all: ['Tutti', () => true] };
+function homeResults() {
+  const searching = isFiltered(), tab = JTABS[S.jt] ? S.jt : 'next', list = filtered().filter(searching ? () => true : JTABS[tab][1]);
+  const asc = tab === 'next' && !searching;
+  list.sort((a, b) => (asc ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)) || (a.time || '99').localeCompare(b.time || '99'));
+  if (!S.jobs.length) return `<div class="empty"><b>Nessun lavoro registrato</b>Tocca il pulsante + per registrare il primo</div>`;
+  if (!list.length) return searching ? `<div class="empty"><b>Nessun lavoro trovato</b><br><button class="chip on" data-act="resetf">Azzera ricerca</button></div>` : `<div class="empty"><b>${tab === 'next' ? 'Niente da fare' : tab === 'due' ? 'Tutto incassato ✓' : 'Ancora niente qui'}</b></div>`;
+  const lim = S.jlim || 40, days = []; let n = 0;
+  for (const j of list) { let d = days[days.length - 1]; if (!d || d[0] !== j.date) { if (n >= lim) break; days.push(d = [j.date, []]); } d[1].push(j); n++; }
+  const rl = real(list), sum = searching ? `<div class="jsum">${list.length} ${list.length === 1 ? 'lavoro' : 'lavori'}${rl.length ? ' • ' + eur(rl.reduce((a, j) => a + revenue(j), 0)) : ''}</div>` : tab === 'due' ? `<div class="jsum">Da incassare: <b>${eur(list.reduce((a, j) => a + outstanding(j), 0))}</b></div>` : '';
+  return sum + days.map(([d, js]) => dayCard(d, js)).join('') + (n < list.length ? `<button class="btn sec" data-act="jmore">Mostra altri (${list.length - n})</button>` : '');
+}
+VIEWS.jobs = () => {
+  const adv = S.fOpen || S.f.n || S.f.from || S.f.to || S.f.company !== 'all', tab = JTABS[S.jt] ? S.jt : 'next';
+  return topbar('Lavori', { noback: true }) + `<div class="wrap jobs">
+    <div class="srow"><div class="search">${ic('search')}<input id="fq" data-fq type="search" placeholder="Cerca luogo o azienda..." value="${esc(S.f.q)}"></div><button class="fbtn ${adv ? 'on' : ''}" data-act="ftoggle">Filtri ${S.fOpen ? '▴' : '▾'}</button></div>
+    ${adv ? `<div class="card fadv"><div class="chips tight" id="presets">${presetsHtml()}</div><div class="two"><div><label class="f">Dal</label><input class="in" type="date" data-fd="from" value="${esc(S.f.from)}"></div><div><label class="f">Al</label><input class="in" type="date" data-fd="to" value="${esc(S.f.to)}"></div></div><label class="f">N. fattura</label><input class="in" type="search" inputmode="numeric" data-fn value="${esc(S.f.n)}"><div class="chips tight" id="cchips">${companyChips()}</div><button class="chip" data-act="resetf">Azzera filtri</button></div>` : ''}
+    <div class="seg">${Object.entries(JTABS).map(([k, [l]]) => `<button class="${k === tab ? 'on' : ''}" data-act="jtab" data-v="${k}">${l}</button>`).join('')}</div>
+    <div id="hres">${homeResults()}</div></div>` + navHtml();
+};
 const weekCount = () => { const a = weekStart(todayStr()), b = addDays(a, 6), n = S.jobs.filter(j => j.date >= a && j.date <= b).length; return n ? n + (n === 1 ? ' lavoro in settimana' : ' lavori in settimana') : 'Nessun impegno'; };
 const redrawHome = () => { const r = $('#hres'); if (r) r.innerHTML = homeResults(); const p = $('#presets'); if (p) p.innerHTML = presetsHtml(); const c = $('#cchips'); if (c) c.innerHTML = companyChips(); };
 const lastBackup = () => +lsGet('cl_lastbackup', 0) || 0;
@@ -280,34 +286,23 @@ const matBanner = () => { if (!S.materials.length) return ''; const n = S.materi
 const backupDue = () => (S.jobs.length || S.workers.length) && Date.now() - lastBackup() > 7 * 864e5;
 
 VIEWS.home = () => {
-  const cfg = getCfg(), ym = todayStr().slice(0, 7);
-  const month = real(S.jobs).filter(j => (j.date || '').startsWith(ym));
-  const anyRate = S.jobs.some(j => j.rate > 0);
-  return `
-  <div class="hero"><div class="hero-row">
-    <div class="brand">${esc(bizName(cfg))}<small>${esc(cfg.tagline)}</small></div>
-    <button class="icon-btn" data-act="settings" aria-label="Impostazioni">${ic('gear')}</button>
-  </div></div>
-  <div class="stats">
-    <div class="stat"><b>${month.length}</b><span>Lavori questo mese</span></div>
-    <div class="stat"><b>${nf(sumHours(month))}</b><span>Ore di lavoro del mese</span></div>
-    <div class="stat"><b>${anyRate ? eur(month.reduce((a, j) => a + revenue(j), 0)) : S.companies.length}</b><span>${anyRate ? 'Incasso del mese' : 'Aziende'}</span></div>
-  </div>
-  <div class="quick"><button data-act="goagenda">${ic('cal')}<b>Agenda</b><small>${weekCount()}</small></button><button data-act="goincassi">${ic('euro')}<b>Da incassare</b><small>${eur(S.jobs.reduce((a, j) => a + outstanding(j), 0))}</small></button></div>
-  ${todayBox()}${kitBanner()}${amatBanner()}
-  ${matBanner()}
-  ${backupDue() ? `<div class="warn">${ic('shield')}<div><b>Fai un backup</b><span>${lastBackup() ? 'Ultimo backup: ' + fmtD(iso(new Date(lastBackup()))) : 'Non hai ancora mai fatto un backup'}</span></div><button class="btn gold sm" data-act="backup">Backup</button></div>` : ''}
-  <div class="fcard">
-    <div class="srow"><div class="search">${ic('search')}<input id="fq" data-fq type="search" placeholder="Cerca per luogo o azienda..." value="${esc(S.f.q)}"></div>
-    <button class="fbtn ${S.fOpen || S.f.n || S.f.st !== 'all' || S.f.from || S.f.to || S.f.company !== 'all' ? 'on' : ''}" data-act="ftoggle" aria-label="Filtri">Filtri ${S.fOpen ? '▴' : '▾'}</button></div>
-    <div class="chips tight" id="presets">${presetsHtml()}</div>
-    ${S.fOpen || S.f.n || S.f.st !== 'all' || S.f.from || S.f.to || S.f.company !== 'all' ? `<div class="fadv"><label class="f">N. fattura (facoltativo)</label><input class="in" type="search" inputmode="numeric" data-fn placeholder="Es: 3" value="${esc(S.f.n)}"><div class="two"><div><label class="f">Dal</label><input class="in" type="date" data-fd="from" value="${esc(S.f.from)}"></div>
-    <div><label class="f">Al</label><input class="in" type="date" data-fd="to" value="${esc(S.f.to)}"></div></div>
-    <div class="chips tight">${[['all', 'Tutti'], ['planned', 'Pianificati'], ['due', 'Da incassare'], ['paid', 'Pagati']].map(([k, l]) => `<button class="chip ${S.f.st === k ? 'on' : ''}" data-act="fst" data-v="${k}">${l}</button>`).join('')}</div>
-    <div class="chips tight" id="cchips">${companyChips()}</div></div>` : ''}
-  </div>
-  <div id="hres">${homeResults()}</div>
-  ${navHtml()}`;
+  const cfg = getCfg(), t = todayStr(), t2 = addDays(t, 1), d = new Date(t + 'T00:00:00'), by = a => (a.time || '99');
+  const day = ds => S.jobs.filter(j => j.date === ds).sort((a, b) => by(a).localeCompare(by(b))), td = day(t), tm = day(t2), nw = [...td, ...tm].filter(j => !(j.crew || []).length).length;
+  const row = j => { const ws = (j.crew || []).map(c => (workerOf(c.wid) || {}).name).filter(Boolean).join(', ');
+    return `<div class="jr s-${j.status}" data-act="open" data-id="${j.id}"><div class="jt">${j.time ? esc(j.time) : '—'}</div><div class="jm"><b>${esc(j.apt ? j.apt.name : j.client)}</b><small>${esc(j.location || j.service)}</small><small class="${ws ? '' : 'nowk'}">${ws ? esc(ws) + (j.conf ? ' • ✓ confermato' : '') : '⚠ Senza operatore'}</small></div>${ic('chev')}</div>`; };
+  const sect = (title, js) => js.length ? `<div class="day"><div class="dayh"><b>${title}</b><span>${js.length} ${js.length === 1 ? 'lavoro' : 'lavori'}</span></div><div class="daycard">${js.map(row).join('')}</div></div>` : '';
+  const next = S.jobs.filter(j => j.date > t2 && isPlanned(j)).sort((a, b) => a.date.localeCompare(b.date))[0], late = S.jobs.filter(isOverdue).length;
+  const alerts = [nw ? warnBox('users', `${nw} ${nw === 1 ? 'lavoro senza operatore' : 'lavori senza operatore'}`, 'Oggi e domani', 'goagenda', 'Apri') : '', late ? warnBox('euro', `${late} ${late === 1 ? 'pagamento scaduto' : 'pagamenti scaduti'}`, 'Da incassare', 'goincassi', 'Apri') : '', kitBanner(), amatBanner(), matBanner(),
+    backupDue() ? warnBox('shield', 'Fai un backup', lastBackup() ? 'Ultimo: ' + fmtD(iso(new Date(lastBackup()))) : 'Non ancora fatto', 'backup', 'Backup') : ''].join('');
+  const tile = (act, i, l) => `<button data-act="${act}">${ic(i)}<span>${l}</span></button>`;
+  return `<div class="hero vip"><div class="hero-row"><div class="brand">${esc(bizName(cfg))}<small>${DAYS_L[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()].toLowerCase()}</small></div><button class="icon-btn" data-act="settings" aria-label="Impostazioni">${ic('gear')}</button></div></div>
+  <div class="stats"><div class="stat"><b>${td.length}</b><span>Oggi</span></div><div class="stat"><b>${tm.length}</b><span>Domani</span></div><div class="stat"><b>${S.jobs.filter(j => j.date >= weekStart(t) && j.date <= addDays(weekStart(t), 6)).length}</b><span>Settimana</span></div></div>
+  <div class="wrap">
+    <div class="tiles">${tile('aptpickday', 'cal', 'Pianifica')}${tile('goapts', 'building', 'Appartamenti')}${tile('gowagday', 'send', 'Programma')}${tile('golaundry', 'jobs', 'Lavanderia')}</div>
+    ${sect('Oggi', td)}${sect('Domani', tm)}
+    ${td.length || tm.length ? '' : `<div class="empty"><b>Nessun lavoro oggi e domani</b>${next ? 'Prossimo: ' + relDay(next.date) + ' • ' + esc(next.apt ? next.apt.name : next.client) : 'Tocca + per aggiungerne uno'}</div>`}
+    ${alerts ? `<div class="dayh"><b>Da controllare</b></div><div class="alerts">${alerts}</div>` : ''}
+  </div>` + navHtml();
 };
 
 /* ====== AZIENDE ====== */
@@ -318,7 +313,7 @@ VIEWS.companies = () => {
       <div class="rowb">${c.logo ? `<img class="clogo" src="${c.logo}" alt="">` : ''}<b class="nm" style="flex:1">${esc(c.name)}</b><span class="pill ${c.rate > 0 ? 'gold' : ''}">${c.rate > 0 ? eur(c.rate) + '/ora' : 'Tariffa non impostata'}</span></div>
       <div class="meta">${js.length} ${js.length === 1 ? 'lavoro' : 'lavori'} • ${nf(sumHours(js))} ore di lavoro${rev > 0 ? ' • incasso ' + eur(rev) : ''}</div></div>`;
   }).join('');
-  return topbar('Aziende', { noback: true, action: `<button class="icon-btn" data-act="newcompany" aria-label="Nuova azienda">${ic('plus')}</button>` }) +
+  return topbar('Aziende', { noback: !S.stack.length, action: `<button class="icon-btn" data-act="newcompany" aria-label="Nuova azienda">${ic('plus')}</button>` }) +
     `<div class="wrap"><div class="hint">Per ogni azienda puoi impostare la tua <b>tariffa oraria</b>: serve solo a te per calcolare gli incassi e <b>non appare mai nel PDF</b>.</div>
     ${cards || '<div class="empty"><b>Nessuna azienda</b>Le aziende si creano da sole quando registri un lavoro, oppure con il pulsante +</div>'}</div>` + navHtml();
 };
@@ -378,7 +373,7 @@ VIEWS.workers = () => {
       <div class="rowb"><b class="nm">${esc(w.name)}</b><span class="pill ${me ? 'blue' : bal > 0.005 ? 'gold' : bal < -0.005 ? 'blue' : 'ok'}">${me ? 'Titolare (tu)' : bal > 0.005 ? 'Da pagare ' + eur(bal) : bal < -0.005 ? 'Anticipo ' + eur(-bal) : 'Saldato'}</span></div>
       <div class="meta">${nf(all.hours)} ore totali${w.rate > 0 ? ' • ' + eur(w.rate) + '/ora' : ''}${w.phone ? ' • ' + esc(w.phone) : ''}</div></div>`;
   }).join('');
-  return topbar('Operatori', { noback: true, action: `<button class="icon-btn" data-act="newworker" aria-label="Nuovo operatore">${ic('plus')}</button>` }) +
+  return topbar('Operatori', { noback: !S.stack.length, action: `<button class="icon-btn" data-act="newworker" aria-label="Nuovo operatore">${ic('plus')}</button>` }) +
     `<div class="wrap">
     ${S.workers.length ? `<div class="stats2"><div class="stat"><b>${eur(due)}</b><span>Totale da pagare</span></div><div class="stat"><b>${nf(mh)}</b><span>Ore operatori (mese)</span></div></div>` : ''}
     ${cards || '<div class="empty"><b>Nessun operatore</b>Aggiungi chi lavora con te con il pulsante +</div>'}</div>` + navHtml();
@@ -761,8 +756,8 @@ VIEWS.agenda = () => {
     ${js.map(j => `<div class="li slim click ${isPlanned(j) ? 'plan' : ''}" data-act="open" data-id="${j.id}">${j.thumb ? `<img class="clogo" src="${j.thumb}" alt="" style="object-fit:cover">` : ''}<div style="flex:1;min-width:0"><b>${j.time ? esc(j.time) + (j.timeEnd ? '–' + esc(j.timeEnd) : '') + ' • ' : ''}${esc(j.client)}</b><div class="meta">${j.location ? mapLink(j.location) : esc(j.service)}${j.floor ? ' • ' + esc(j.floor) : ''}${crewNames(j).length ? ' • ' + esc(crewNames(j).join(', ')) : ''}</div>${j.ownerName || j.ownerPhone ? `<div class="meta">${esc(j.ownerName)} ${telLink(j.ownerPhone)}</div>` : ''}</div>${stTag(j) || `<span class="tag">${esc(STATUS[j.status])}</span>`}</div>`).join('')}
     ${bags.map(x => `<div class="li slim bag" data-act="site" data-id="${x.id}"><div><b>🗑 Giro Sacchi</b><div class="meta">${esc(x.name)}${x.address ? ' • ' + esc(x.address) : ''}</div></div></div>`).join('')}
     ${js.length || bags.length ? '' : '<div class="meta" style="padding:4px 0">Libero</div>'}</div>`; }).join('');
-  return topbar('Agenda') + `<div class="wrap"><div class="agnav"><button class="chip" data-act="agprev">‹</button><b>${fmtD(a).slice(0, 5)} – ${fmtD(days[6]).slice(0, 5)}</b><button class="chip" data-act="agnext">›</button><button class="chip" data-act="agtoday">Oggi</button></div>${body}
-  <div class="note">Gli appuntamenti “Nuovo / Concordato” sono pianificati: non contano nelle ore, negli incassi o nei saldi finché non li segni come In corso / Finito. L’invio del programma agli operatori non mostra mai i nomi dei clienti.</div></div>` + navHtml();
+  return topbar('Agenda', { noback: !S.stack.length }) + `<div class="wrap"><div class="agnav"><button class="chip" data-act="agprev">‹</button><b>${fmtD(a).slice(0, 5)} – ${fmtD(days[6]).slice(0, 5)}</b><button class="chip" data-act="agnext">›</button><button class="chip" data-act="agtoday">Oggi</button></div>${body}
+  <div class="note">Gli appuntamenti “Nuovo / Concordato” sono pianificati: non contano nelle ore, negli incassi o nei saldi finché non li segni come In corso / Finito. L’invio del programma agli operatori non mostra mai i nomi dei clienti.</div></div>` + navHtml() + navHtml();
 };
 
 /* ====== MATERIALI: lista acquisti + inventario settimanale ====== */
@@ -881,27 +876,18 @@ async function openMaterialsPdf() {
 /* ====== ALTRO / IMPOSTAZIONI / BACKUP ====== */
 VIEWS.more = () => {
   const lb = lastBackup();
+  const it = (act, icon, t, m) => `<div class="mi" data-act="${act}"><i>${ic(icon)}</i><div><b>${t}</b><small>${m}</small></div>${ic('chev')}</div>`;
+  const sec = (t, rows) => `<div class="dayh"><b>${t}</b></div><div class="daycard">${rows}</div>`;
   return topbar('Altro', { noback: true }) + `<div class="wrap">
-    <div class="card click" data-act="goagenda"><div class="rowb"><div><b class="nm">Agenda</b><div class="meta">Appuntamenti della settimana e Giro Sacchi</div></div>${ic('chev')}</div></div>
-    <div class="card click" data-act="gosites"><div class="rowb"><div><b class="nm">Condomini e sedi</b><div class="meta">${S.sites.length} salvati • amministratore, accessi, sacchi</div></div>${ic('chev')}</div></div>
-    <div class="card click" data-act="pinset"><div class="rowb"><div><b class="nm">Blocco con codice</b><div class="meta">${getCfg().pinh ? 'Attivo • tocca per rimuovere' : 'Proteggi l’app con un codice di 4 cifre'}</div></div>${ic('shield')}</div></div>
-    <div class="card click" data-act="goapts"><div class="rowb"><div><b class="nm">Appartamenti</b><div class="meta">${S.apts.length ? S.apts.length + ' registrati • ' : ''}prezzi, kit, codici e video di accesso</div></div>${ic('chev')}</div></div>
-    <div class="card click" data-act="goamats"><div class="rowb"><div><b class="nm">Materiale appartamenti</b><div class="meta">Consumi per kit e prezzi</div></div>${ic('chev')}</div></div>
-    <div class="card click" data-act="gowag"><div class="rowb"><div><b class="nm">Agenda operatore (PDF)</b><div class="meta">Indirizzi, codici e video per il periodo</div></div>${ic('chev')}</div></div>
-    <div class="card click" data-act="golaundry"><div class="rowb"><div><b class="nm">Lavanderia</b><div class="meta">Kit, movimenti, saldo e pagamenti</div></div>${ic('chev')}</div></div>
-    <div class="card click" data-act="gomat"><div class="rowb"><div><b class="nm">Materiali e inventario</b><div class="meta">${matBuyList().length ? matBuyList().length + ' da comprare • ' : ''}Lista acquisti, foto, link, inventario settimanale</div></div>${ic('chev')}</div></div>
-    <div class="card click" data-act="goincassi"><div class="rowb"><div><b class="nm">Da incassare</b><div class="meta">Fatture e pagamenti in sospeso</div></div>${ic('chev')}</div></div>
-    <div class="card click" data-act="goprep"><div class="rowb"><div><b class="nm">Rapporto del periodo (PDF)</b><div class="meta">Tutti i lavori da giorno a giorno, con prezzo e IVA opzionali</div></div>${ic('chev')}</div></div>
-    <div class="card click" data-act="goreport"><div class="rowb"><div><b class="nm">Report e utile</b><div class="meta">Mese per mese: incassi, costi, utile netto</div></div>${ic('chev')}</div></div>
-    <div class="card click" data-act="settings"><div class="rowb"><div><b class="nm">Dati della tua azienda</b><div class="meta">Nome, logo e telefono nel rapporto PDF</div></div>${ic('chev')}</div></div>
-    <div class="card click" data-act="gocloud"><div class="rowb"><div><b class="nm">Link online per foto e video</b><div class="meta">${cloudCfg() ? 'Collegato ✓ — attivo nei PDF' : 'Non configurato'}</div></div>${ic('chev')}</div></div>
-    <div class="card"><h2>Backup dei dati</h2>
-      <div class="hint">Il backup contiene lavori, foto, aziende, operatori, ore e pagamenti. Salvalo su Google Drive o invialo a te stesso su WhatsApp. ${lb ? `<br><b>Ultimo backup: ${fmtD(iso(new Date(lb)))}</b>` : '<br><b>Non hai ancora fatto nessun backup.</b>'}</div>
+    ${sec('Appartamenti', it('goapts', 'building', 'Appartamenti', S.apts.length + ' registrati') + it('goamats', 'jobs', 'Materiale appartamenti', 'Consumi, prezzi, scorte') + it('golaundry', 'jobs', 'Lavanderia', 'Kit, saldo e pagamenti') + it('gowag', 'send', 'Programma operatori (PDF)', 'Indirizzi, codici, video'))}
+    ${sec('Clienti e squadra', it('gocompanies', 'building', 'Aziende', S.companies.length + ' clienti') + it('goworkers', 'users', 'Operatori', S.workers.length + ' • ore e pagamenti') + it('gosites', 'home', 'Condomini e sedi', S.sites.length + ' salvati'))}
+    ${sec('Soldi', it('goincassi', 'euro', 'Da incassare', 'Pagamenti in sospeso') + it('goreport', 'chart', 'Report e utile', 'Mese, appartamento, operatore') + it('goprep', 'send', 'Rapporto per l’azienda (PDF)', 'Fine mese, con prezzo') + it('gomat', 'jobs', 'Materiali e acquisti', matBuyList().length ? matBuyList().length + ' da comprare' : 'Lista e inventario'))}
+    ${sec('Impostazioni', it('settings', 'gear', 'Dati azienda', 'Nome, logo, telefono') + it('gocloud', 'ul', 'Link online foto e video', cloudCfg() ? 'Collegato ✓' : 'Non configurato') + it('pinset', 'shield', 'Blocco con codice', getCfg().pinh ? 'Attivo' : 'Non attivo'))}
+    <div class="dayh"><b>Backup</b></div>
+    <div class="card"><div class="hint">${lb ? 'Ultimo backup: <b>' + fmtD(iso(new Date(lb))) + '</b>' : '<b>Non hai ancora fatto nessun backup.</b>'} Salvalo su Google Drive o WhatsApp.</div>
       <button class="btn" data-act="backup">${ic('dl')} Crea backup</button>
       <label class="btn sec fl" style="margin-top:10px">${ic('ul')} Ripristina da un backup<input type="file" data-restore></label>
-      <div class="note">Il ripristino <b>unisce</b> i dati del backup a quelli già presenti, senza cancellare niente e senza creare doppioni.</div>
-    </div>
-    <div class="note" style="text-align:center">Registro lavori di pulizia • v9</div>
+      <div class="note">Il ripristino <b>unisce</b> i dati, senza cancellare e senza doppioni.</div></div>
   </div>` + navHtml();
 };
 VIEWS.settings = () => {
@@ -1217,7 +1203,14 @@ document.addEventListener('click', async e => {
   try {
     if (a === 'tab') go(d.v, {}, 'root');
     else if (a === 'back') goBack();
-    else if (a === 'new') go('form', { draft: newJobDraft() });
+    else if (a === 'new') { $('.psheet')?.remove(); go('form', { draft: newJobDraft() }); }
+    else if (a === 'plus') plusSheet();
+    else if (a === 'shx') $('.psheet')?.remove();
+    else if (a === 'jtab') { S.jt = d.v; S.jlim = 40; render(); }
+    else if (a === 'jmore') { S.jlim = (S.jlim || 40) + 40; redrawHome(); }
+    else if (a === 'grp') { S.open = S.open || {}; S.open[d.k] = !S.open[d.k]; redrawHome(); }
+    else if (a === 'gocompanies') go('companies');
+    else if (a === 'goworkers') go('workers');
     else if (a === 'settings') go('settings', { cfgDraft: null });
     else if (a === 'preset') { const [f, to] = presetRange(d.k); S.f.from = f; S.f.to = to; { const df = $('[data-fd=from]'), dt = $('[data-fd=to]'); if (df) df.value = f; if (dt) dt.value = to; } redrawHome(); }
     else if (a === 'ftoggle') { S.fOpen = !S.fOpen; render(); }
@@ -1318,7 +1311,7 @@ document.addEventListener('click', async e => {
       if (S.jobs.some(j => j.client === S.cd.oldName)) return toast('Questa azienda ha dei lavori registrati: non si può eliminare');
       if (confirm('Eliminare questa azienda?')) { await delRec('companies', S.cd.id); await load(); goBack(); }
     }
-    else if (a === 'compjobs') { S.f = { q: '', n: '', st: 'all', from: '', to: '', company: S.cd.oldName }; go('home', {}, 'root'); }
+    else if (a === 'compjobs') { S.f = { q: '', n: '', st: 'all', from: '', to: '', company: S.cd.oldName }; go('jobs', { jt: 'all' }, 'root'); }
     /* operatori */
     else if (a === 'toggleself') { const on = !(S.wd.self || /^ahmed\s+khaled$/i.test((S.wd.name || '').trim())); S.wd.self = on; e.target.closest('.switch').classList.toggle('on', on); }
     else if (a === 'newworker') go('wform', { wd: { name: '', rate: 0, phone: '', note: '' } });
@@ -2524,7 +2517,7 @@ async function aptClick(a, d) {
     case 'saveapt': await saveApt(); return true;
     case 'delapt': if (confirm('Eliminare questo appartamento? I lavori già creati restano.')) { await delRec('apts', A.id); await load(); toast('Eliminato'); goBack(); } return true;
     case 'aptjob': go('aptpick', { ap: { date: todayStr(), sel: { [A.uid]: { on: true } } } }); return true;
-    case 'aptpickday': go('aptpick', { ap: { date: d.d || todayStr(), sel: {} } }); return true;
+    case 'aptpickday': $('.psheet')?.remove(); go('aptpick', { ap: { date: d.d || todayStr(), sel: {} } }); return true;
     case 'apick': { const s = S.ap.sel[d.u] = S.ap.sel[d.u] || {}; s.on = !s.on; if (s.on && !s.wid) { const ap = S.apts.find(z => z.uid === d.u); const last = S.jobs.find(j => j.apt && j.apt.uid === d.u && (j.crew || [])[0]); if (last) s.wid = last.crew[0].wid; } aptRerender(); return true; }
     case 'apcreate': await aptCreateJobs(); return true;
     case 'goapts': go('apts', { sq: '' }); return true;
@@ -2616,15 +2609,6 @@ async function aptChange(el) {
 /* ====== VIP: oggi, conferme, ripetizioni, report per appartamento, consumi, solleciti, PIN ====== */
 const MEMO_DEF = 'Cambia lenzuola e asciugamani\nControlla bagno e cucina\nRifornisci i consumi\nFoto prima e dopo (inviale su WhatsApp)\nChiudi bene e lascia le chiavi';
 const warnBox = (icn, t, s, act, lbl) => `<div class="warn">${ic(icn)}<div><b>${t}</b><span>${s}</span></div><button class="btn gold sm" data-act="${act}">${lbl}</button></div>`;
-function todayBox() {
-  const t = todayStr(), t2 = addDays(t, 1), js = S.jobs.filter(j => (j.date === t || j.date === t2) && j.status !== 'paid').sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99'));
-  if (!js.length) return '';
-  const nw = js.filter(j => !(j.crew || []).length).length;
-  return `<div class="card"><h2>Oggi e domani</h2>${nw ? `<div class="note" style="margin:0 0 8px">⚠ ${nw} ${nw === 1 ? 'lavoro senza operatore' : 'lavori senza operatore'}</div>` : ''}
-  ${js.map(j => { const ws = (j.crew || []).map(c => { const w = workerOf(c.wid); return w ? w.name + (isSelf(c.wid) ? ' (io)' : '') : ''; }).filter(Boolean).join(', '), st = !(j.crew || []).length ? '⚠ senza operatore' : j.conf ? '✓ confermato' : isPlanned(j) ? 'in attesa di conferma' : '';
-    return `<div class="li slim click" data-act="open" data-id="${j.id}"><div><b>${j.date === t ? 'Oggi' : 'Domani'}${j.time ? ' ' + esc(j.time) : ''} • ${esc(j.apt ? j.apt.name : j.location || j.service)}</b><div class="meta">${esc(ws || '—')}${st ? ' • ' + st : ''}</div></div>${ic('chev')}</div>`; }).join('')}
-  <button class="btn gold" style="margin-top:10px" data-act="gowagday">${ic('send')} Invia il programma agli operatori</button></div>`;
-}
 function kitBanner() {
   for (const l of S.laundries) { const s = lStats(l.uid), pL = s.outL - s.inL, pS = s.outS - s.inS;
     if (pL < 0 || pS < 0) return warnBox('jobs', 'Conteggio kit da controllare', `${esc(l.name)}: hai registrato più kit puliti consegnati che sporchi ritirati`, 'golaundry', 'Apri');
@@ -2676,6 +2660,12 @@ function pinSet() {
   const p = prompt('Scegli un codice di 4 cifre:'); if (p === null) return; if (!/^\d{4}$/.test(p.trim())) return toast('Servono 4 cifre');
   const rec = String(Math.floor(10000000 + Math.random() * 89999999)); c.pinh = pinHash(p.trim()); c.pinr = pinHash(rec); setCfg(c);
   alert('Blocco attivato.\n\nCODICE DI RECUPERO: ' + rec + '\n\nSalvalo in un posto sicuro (es. una nota): ti serve se dimentichi il codice.'); render();
+}
+
+function plusSheet() {
+  $('.psheet')?.remove(); const d = document.createElement('div'); d.className = 'psheet';
+  d.innerHTML = `<div class="pbox"><b>Cosa vuoi aggiungere?</b><button data-act="aptpickday">${ic('building')}<div><span>Appartamenti in agenda</span><small>Scegli appartamenti, giorno e operatore</small></div></button><button data-act="new">${ic('jobs')}<div><span>Nuovo lavoro</span><small>Pulizia, condominio, altro</small></div></button><button class="cx" data-act="shx">Annulla</button></div>`;
+  d.addEventListener('click', e => { if (e.target === d) d.remove(); }); document.body.appendChild(d);
 }
 
 /* ====== Avvio ====== */
