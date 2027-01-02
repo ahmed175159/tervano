@@ -300,6 +300,6 @@ addEventListener('unhandledrejection',function(e){__errs.push('Promise: '+((e.re
 async function repairApp(){try{var r=await navigator.serviceWorker.getRegistrations();for(var i=0;i<r.length;i++)await r[i].unregister();var k=await caches.keys();for(var j=0;j<k.length;j++)if(k[j]!=='cl-share')await caches.delete(k[j])}catch(e){}location.replace(location.pathname+'?r='+Date.now())}
 setTimeout(function(){var a=document.getElementById('app');if(a&&!a.innerHTML.trim()){a.innerHTML='<div style="padding:36px 22px;text-align:center;color:#0F4C5C;font-family:sans-serif"><b style="font-size:20px">Tervano Service</b><p style="line-height:1.6">L\u2019app non si \u00e8 avviata. I tuoi dati sono al sicuro.</p><button onclick="repairApp()" style="padding:13px 24px;border-radius:12px;border:0;background:#0F4C5C;color:#fff;font-size:16px">Ripara e riapri</button><p style="font-size:12px;color:#777;margin-top:22px;word-break:break-word">'+(__errs.join(" | ")||'nessun errore rilevato (app.js non caricato?)').replace(/</g,'&lt;')+'</p></div>'}},4000);
 </script>
-<script src="app.js?v=17"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>

@@ -2068,7 +2068,7 @@ function drawFlowItem(x, it, links, rects) {
     } else T(x, '—', M + W - 24, cy, 24, '400', C.mu, 'right');
   }
   else if (it.k === 'jrow' && it.am) {
-    zebra(JR_); const j = it.r, cy = Y + 36, ad = j.location || '—', ty = j.apt ? (ATYPES[j.apt.type || (S.apts.find(z => z.uid === j.apt.uid) || {}).type] || [''])[0] : '', k = j.apt ? kitN(j.apt.kits || {}) : 0, sub = [ty || 'Appartamento', k ? k + ' kit' : ''].filter(Boolean).join(' • ');
+    zebra(JR_); const j = it.r, cy = Y + 36, ad = j.location || '—', ty = j.apt ? (ATYPES[(S.apts.find(z => z.uid === j.apt.uid) || {}).type || j.apt.type] || [''])[0] : '', k = j.apt ? kitN(j.apt.kits || {}) : 0, sub = [ty || 'Appartamento', k ? k + ' kit' : ''].filter(Boolean).join(' • ');
     T(x, fmtD(j.date), M + 24, cy, 25, '700', C.p); T(x, ad, M + 190, cy, fit(x, ad, 600, 25, '600'), '600', C.ink); T(x, sub, M + 190, cy + 34, 22, '600', C.mu);
     T(x, revenue(j) > 0 ? eur(revenue(j)) : '—', M + W - 24, cy, 28, '700', C.p, 'right');
   }
